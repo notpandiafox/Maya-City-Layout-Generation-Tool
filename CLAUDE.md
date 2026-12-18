@@ -1,0 +1,34 @@
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+## Project
+
+City Layout Generation (repo folder `city-tool`): a Maya tool that procedurally generates a city from a closed NURBS
+curve (the city's outline) and center points, and places the user's own buildings as OpenUSD
+assets. It's a portfolio project for a pipeline / Technical Director role at a USD-based studio.
+
+What to build is in `docs/`: the intent comes first, written by the user in their own words,
+then a spec derived from it, then a plan with a task list. Nothing gets built before the doc
+above it is approved, and each doc is drafted in plan mode. Don't one-shot: work follows the
+plan's task list, one task per commit, and stops for the user after each task.
+
+## Feedback loop
+
+Every task is test-first: write the tests, run them and show they fail for the right reason,
+then write the code until they pass. The exact test, coverage and formatting commands get
+added here when the plan is approved. A task isn't done while any of them fails.
+
+The generation logic stays plain Python with no Maya imports, so it's tested outside Maya.
+Code that calls `maya.cmds` is tested headless in Maya 2027's Python 3.13:
+`"C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe"`, which starts Maya with
+`maya.standalone.initialize()`. mayaUSD loads there with `cmds.loadPlugin("mayaUsdPlugin")`.
+
+graphify's output, `graphify-out/`, is personal and never committed. Paths that only fit one
+machine (such as where graphify is installed) go in `CLAUDE.local.md`, which isn't committed either.
