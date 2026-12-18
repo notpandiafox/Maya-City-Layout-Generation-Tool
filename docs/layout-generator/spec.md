@@ -72,7 +72,9 @@ For a lot centered at `p`:
 
 ### Bad input
 `generate()` raises `LayoutError` with a message saying what's wrong when:
-- the outline has fewer than 3 points, crosses itself, or has no area,
+- the outline has fewer than 3 points, crosses itself, or has no area
+  (points closer than the tolerance count as one point, so the closing
+  point may repeat the first one or land a hair before or past it),
 - a parameter is out of range (sizes and radius must be above 0,
   `lots_per_side` at least 1, `gap` smaller than half a lot,
   `min_height ≤ max_height`, `min_density` and `height_jitter` between 0 and 1),

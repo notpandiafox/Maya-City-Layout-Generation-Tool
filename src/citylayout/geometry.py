@@ -76,17 +76,26 @@ def has_self_crossing(poly):
 
 def tolerance(points):
     """How close counts as touching: 1e-9 of the largest coordinate, far above float noise."""
-    return 1e-9 * max(abs(v) for point in points for v in point)
+    return 1e-9 * max((abs(v) for point in points for v in point), default=0.0)
+
+
+def _near(p, q, eps):
+    return abs(p[0] - q[0]) <= eps and abs(p[1] - q[1]) <= eps
 
 
 def parse_outline(outline):
-    """Validate an outline and return it as a tuple of float points, closing point dropped."""
+    """Validate an outline and return it as a tuple of float points, closing point dropped.
+
+    Points within `tolerance` of the one before, or of the first, count as that point: a sampled
+    closed curve's last point lands a hair before or past its start.
+    """
+    raw = [parse_point(value, "outline point") for value in outline]
+    eps = tolerance(raw)
     points = []
-    for value in outline:
-        point = parse_point(value, "outline point")
-        if not points or point != points[-1]:
+    for point in raw:
+        if not points or not _near(point, points[-1], eps):
             points.append(point)
-    if len(points) > 1 and points[-1] == points[0]:
+    if len(points) > 1 and _near(points[-1], points[0], eps):
         points.pop()
     poly = tuple(points)
     if len(poly) < 3:

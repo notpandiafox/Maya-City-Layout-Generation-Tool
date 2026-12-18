@@ -234,3 +234,26 @@ def test_lot_ids_are_valid_usd_and_maya_names():
     ids = [lot.id for lot in generate(CITY, CENTERS).lots]
     assert all(re.fullmatch(r"lot_(m?\d+_){2}\d+_\d+", lot_id) for lot_id in ids)
     assert any("m" in lot_id for lot_id in ids)  # the city crosses the origin
+
+
+def _sampled_ellipse(end_extra=None, n=64):
+    """A closed curve sampled the way Maya might, optionally with an end point past the start."""
+    angles = [2 * math.pi * k / n for k in range(n)]
+    if end_extra is not None:
+        angles.append(2 * math.pi + end_extra)
+    return tuple((220.0 * math.cos(t), 160.0 * math.sin(t)) for t in angles)
+
+
+def test_an_end_point_a_hair_past_the_start_counts_as_the_start():
+    assert generate(_sampled_ellipse(1e-12), CENTERS) == generate(_sampled_ellipse(), CENTERS)
+
+
+def test_points_a_hair_apart_count_as_one_point():
+    doubled = [(x, z) for x, z in SQUARE for _ in range(2)]
+    nudged = tuple((x + 1e-12 * (k % 2), z) for k, (x, z) in enumerate(doubled))
+    assert generate(nudged, CENTERS) == generate(SQUARE, CENTERS)
+
+
+def test_an_end_point_really_past_the_start_still_crosses_itself():
+    with pytest.raises(LayoutError, match="crosses itself"):
+        generate(_sampled_ellipse(1e-3), CENTERS)
