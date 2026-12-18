@@ -1,12 +1,15 @@
+import math
 import os
+import re
 import subprocess
 import sys
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 import pytest
 
 from citylayout import Box, Layout, LayoutError, Lot, PaintedMap, Params
+from citylayout.model import check_map, check_params
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 
@@ -55,3 +58,69 @@ def test_layout_types_are_frozen_and_compare_by_value():
 
 def test_layout_error_is_a_value_error():
     assert issubclass(LayoutError, ValueError)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"min_height": 60.0},
+        {"min_density": 0.0},
+        {"min_density": 1.0},
+        {"height_jitter": 0.0},
+        {"height_jitter": 1.0},
+        {"gap": 0.0},
+        {"gap": 4.999},
+        {"lots_per_side": 1, "gap": 9.999},
+    ],
+)
+def test_check_params_accepts_edge_values(changes):
+    check_params(replace(Params(), **changes))
+
+
+@pytest.mark.parametrize(
+    ("changes", "name"),
+    [
+        ({"block_size": 0.0}, "block_size"),
+        ({"block_size": -20.0}, "block_size"),
+        ({"block_size": math.inf}, "block_size"),
+        ({"street_width": 0.0}, "street_width"),
+        ({"falloff_radius": 0.0}, "falloff_radius"),
+        ({"falloff_radius": math.nan}, "falloff_radius"),
+        ({"min_height": 0.0}, "min_height"),
+        ({"max_height": 2.0}, "max_height"),
+        ({"lots_per_side": 0}, "lots_per_side"),
+        ({"lots_per_side": 1.5}, "lots_per_side"),
+        ({"gap": -0.1}, "gap"),
+        ({"gap": 5.0}, "gap"),
+        ({"gap": math.nan}, "gap"),
+        ({"min_density": -0.01}, "min_density"),
+        ({"min_density": 1.01}, "min_density"),
+        ({"height_jitter": -0.01}, "height_jitter"),
+        ({"height_jitter": 1.01}, "height_jitter"),
+    ],
+)
+def test_check_params_rejects_each_bad_value_by_name(changes, name):
+    bad = next(iter(changes.values()))
+    with pytest.raises(LayoutError, match=rf"^{name} .*{re.escape(str(bad))}"):
+        check_params(replace(Params(), **changes))
+
+
+def test_check_map_accepts_full_range_and_empty():
+    check_map(PaintedMap((0.0, 0.0), 1.0, ((-1.0, 0.0), (0.5, 1.0))))
+    check_map(PaintedMap((0.0, 0.0), 1.0, ()))
+
+
+@pytest.mark.parametrize(
+    ("painted_map", "message"),
+    [
+        (PaintedMap((0.0, 0.0), 1.0, ((0.0, 1.5),)), r"map value 1\.5 at row 0, column 1"),
+        (PaintedMap((0.0, 0.0), 1.0, ((0.0,), (-1.01,))), r"map value -1\.01 at row 1, column 0"),
+        (PaintedMap((0.0, 0.0), 1.0, ((math.nan,),)), r"map value nan"),
+        (PaintedMap((0.0, 0.0), 0.0, ((0.0,),)), r"cell_size .*0\.0"),
+        (PaintedMap((0.0, 0.0), 1.0, ((0.0, 0.0), (0.0,))), r"row 1 has 1 values, row 0 has 2"),
+    ],
+)
+def test_check_map_rejects_bad_maps(painted_map, message):
+    with pytest.raises(LayoutError, match=message):
+        check_map(painted_map)

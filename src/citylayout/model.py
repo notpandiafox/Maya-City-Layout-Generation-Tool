@@ -1,5 +1,6 @@
 """The generator's data: its parameters, inputs and the layout it returns."""
 
+import math
 from dataclasses import dataclass
 
 Point = tuple[float, float]
@@ -54,3 +55,37 @@ class Layout:
     blocks: tuple[Quad, ...]
     lots: tuple[Lot, ...]
     boxes: tuple[Box, ...]
+
+
+def check_params(params):
+    """Raise LayoutError naming the first parameter that is out of range."""
+
+    def bad(name, rule):
+        raise LayoutError(f"{name} must be {rule}, got {getattr(params, name)}")
+
+    for name in ("block_size", "street_width", "falloff_radius", "min_height"):
+        if not 0 < getattr(params, name) < math.inf:  # also rejects nan
+            bad(name, "a finite number above 0")
+    if not params.min_height <= params.max_height < math.inf:
+        bad("max_height", f"finite and at least min_height ({params.min_height})")
+    if not isinstance(params.lots_per_side, int) or params.lots_per_side < 1:
+        bad("lots_per_side", "a whole number, at least 1")
+    half_lot = params.block_size / params.lots_per_side / 2
+    if not 0 <= params.gap < half_lot:
+        bad("gap", f"at least 0 and under half a lot ({half_lot})")
+    for name in ("min_density", "height_jitter"):
+        if not 0 <= getattr(params, name) <= 1:
+            bad(name, "between 0 and 1")
+
+
+def check_map(painted_map):
+    """Raise LayoutError for a bad cell size, ragged rows, or a value outside -1 to 1."""
+    if not 0 < painted_map.cell_size < math.inf:
+        raise LayoutError(f"cell_size must be a finite number above 0, got {painted_map.cell_size}")
+    rows = painted_map.values
+    for r, row in enumerate(rows):
+        if len(row) != len(rows[0]):
+            raise LayoutError(f"map row {r} has {len(row)} values, row 0 has {len(rows[0])}")
+        for c, value in enumerate(row):
+            if not -1 <= value <= 1:
+                raise LayoutError(f"map value {value} at row {r}, column {c} is outside -1 to 1")
