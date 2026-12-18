@@ -1,4 +1,11 @@
-"""Draws a layout: one box per built lot, all instancing one cube, and the blocks' ground."""
+"""Draws a layout: one box per built lot, all instancing one cube, and the blocks' ground.
+
+Redraws write through OpenMaya and add boxes with undo off, so they add no undo steps. Boxes
+are never deleted, only hidden and shown again.
+"""
+
+import math
+from contextlib import contextmanager
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -6,17 +13,40 @@ from maya import cmds
 from citymaya.rules import box_transform, ground_faces
 
 
+@contextmanager
+def _undo_off():
+    was = cmds.undoInfo(query=True, state=True)
+    cmds.undoInfo(stateWithoutFlush=False)
+    try:
+        yield
+    finally:
+        cmds.undoInfo(stateWithoutFlush=was)
+
+
+def _path(node):
+    return om.MSelectionList().add(node).getDagPath(0)
+
+
+def _show(node, visible):
+    om.MFnDagNode(_path(node)).findPlug("visibility", False).setBool(visible)
+
+
 def _linked(city, attribute):
     return cmds.ls(cmds.listConnections(f"{city}.{attribute}", destination=False), long=True)[0]
 
 
+def _children(city):
+    return cmds.listRelatives(_linked(city, "boxes"), children=True, fullPath=True) or []
+
+
 def boxes(city):
     """{lot id: box node}. Found by each box's lotId, so renaming a box doesn't lose it."""
-    children = cmds.listRelatives(_linked(city, "boxes"), children=True, fullPath=True) or []
+    group = om.MFnDagNode(_path(_linked(city, "boxes")))
+    children = (om.MFnDagNode(group.child(i)) for i in range(group.childCount()))
     return {
-        cmds.getAttr(f"{node}.lotId"): node
-        for node in children
-        if cmds.attributeQuery("lotId", node=node, exists=True)
+        child.findPlug("lotId", False).asString(): child.fullPathName()
+        for child in children
+        if child.hasAttribute("lotId")  # OpenMaya: cmds.attributeQuery took half the redraw
     }
 
 
@@ -25,36 +55,60 @@ def streets(city):
     return cmds.listRelatives(_linked(city, "streets"), shapes=True, fullPath=True)[0]
 
 
+def _new_box(cube, lot_id):
+    node = cmds.ls(cmds.instance(cube, name=lot_id)[0], long=True)[0]
+    cmds.addAttr(node, longName="lotId", dataType="string")
+    cmds.setAttr(f"{node}.lotId", lot_id, type="string")
+    return node
+
+
+def _place(node, box):
+    (x, y, z), (_, turn, _), scale = box_transform(box)
+    to_cm = om.MDistance.uiToInternal  # the API works in centimeters
+    transform = om.MFnTransform(_path(node))
+    transform.setTranslation(om.MVector(to_cm(x), to_cm(y), to_cm(z)), om.MSpace.kTransform)
+    transform.setRotation(om.MEulerRotation(0.0, math.radians(turn), 0.0), om.MSpace.kTransform)
+    transform.setScale(scale)
+
+
 def _ground(parent, blocks):
     points, counts, connects = ground_faces(blocks)
-    if not counts:
-        return
-    to_cm = om.MDistance.uiToInternal  # the API works in centimeters
+    to_cm = om.MDistance.uiToInternal
     vertices = [om.MPoint(to_cm(x), y, to_cm(z)) for x, y, z in points]
-    shape = om.MFnMesh().create(
-        vertices, counts, connects, parent=om.MSelectionList().add(parent).getDependNode(0)
-    )
-    # shortcut: the API makes this shape outside the undo queue, so a redo after undoing Create
-    # city brings the ground back empty. The redraw in M3 refills it.
-    name = cmds.rename(om.MFnDagNode(shape).fullPathName(), "cityStreetsShape")
-    cmds.sets(name, edit=True, forceElement="initialShadingGroup")
+    shapes = cmds.listRelatives(parent, shapes=True, fullPath=True)
+    if not shapes:
+        shape = om.MFnMesh().create(vertices, counts, connects, parent=_path(parent).node())
+        with _undo_off():
+            name = cmds.rename(om.MFnDagNode(shape).fullPathName(), "cityStreetsShape")
+            cmds.sets(name, edit=True, forceElement="initialShadingGroup")
+    elif counts:  # filling a mesh with nothing leaves its old faces, so no blocks hides it
+        om.MFnMesh(_path(shapes[0])).createInPlace(vertices, counts, connects)
+    _show(parent, bool(counts))
+
+
+def update(city, layout):
+    """Redraws the city's boxes and ground to show a layout."""
+    have = boxes(city)
+    with _undo_off():
+        cube = next(n for n in _children(city) if n not in have.values())
+        for box in layout.boxes:
+            if box.lot_id not in have:
+                have[box.lot_id] = _new_box(cube, box.lot_id)
+    wanted = {box.lot_id: box for box in layout.boxes}
+    for lot_id, node in have.items():
+        _show(node, lot_id in wanted)
+        if lot_id in wanted:
+            _place(node, wanted[lot_id])
+    _ground(_linked(city, "streets"), layout.blocks)
 
 
 def create(city, layout):
-    """Draws a new city's boxes and ground and links them to it. Part of Create city's undo step."""
+    """Draws a new city and links it to the node. Part of Create city's undo step."""
     group = cmds.createNode("transform", name="cityBoxes")
     cube = cmds.polyCube(name="cityBox", width=1, height=1, depth=1, constructionHistory=False)[0]
     cube = cmds.parent(cube, group)[0]
-    for box in layout.boxes:
-        node = cmds.ls(cmds.instance(cube, name=box.lot_id)[0], long=True)[0]
-        translate, rotate, scale = box_transform(box)
-        cmds.setAttr(f"{node}.translate", *translate)
-        cmds.setAttr(f"{node}.rotate", *rotate)
-        cmds.setAttr(f"{node}.scale", *scale)
-        cmds.addAttr(node, longName="lotId", dataType="string")
-        cmds.setAttr(f"{node}.lotId", box.lot_id, type="string")
     cmds.setAttr(f"{cube}.visibility", False)  # the cube every box instances
     ground = cmds.createNode("transform", name="cityStreets")
-    _ground(ground, layout.blocks)
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
     cmds.connectAttr(f"{ground}.message", f"{city}.streets")
+    update(city, layout)

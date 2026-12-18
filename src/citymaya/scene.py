@@ -1,11 +1,12 @@
 """The city's inputs read from the scene, and the Create city and Add center actions."""
 
 from contextlib import contextmanager
+from dataclasses import fields
 
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout import LayoutError, generate
+from citylayout import LayoutError, Params, generate
 from citylayout.geometry import area_centroid, parse_outline
 from citymaya import draw
 from citymaya.rules import CityError, sample_params
@@ -18,6 +19,19 @@ def _one_undo_step(name):
         yield
     finally:
         cmds.undoInfo(closeChunk=True)
+
+
+@contextmanager
+def _refused():
+    """The generator's refusals, as the tool's."""
+    try:
+        yield
+    except LayoutError as error:
+        raise CityError(str(error)) from None
+
+
+def _too_small(layout):
+    return [] if layout.lots else ["the outline is too small for any lot: lower block_size"]
 
 
 def _sample(curve, space):
@@ -45,6 +59,16 @@ def centers(city):
     return [(x, z) for x, _, z in (cmds.getAttr(f"{city}.centers[{i}]")[0] for i in indices)]
 
 
+def params(city):
+    """The node's settings, as the generator's Params."""
+    return Params(**{f.name: cmds.getAttr(f"{city}.{f.name}") for f in fields(Params)})
+
+
+def _layout(city, angle):
+    with _refused():
+        return generate(outline(city), centers(city), params(city), angle=angle)
+
+
 def _connect_center(city, position):
     locator = cmds.spaceLocator(name="cityCenter1")[0]
     cmds.move(position[0], 0, position[1], locator, absolute=True)
@@ -65,19 +89,15 @@ def create_city(curve):
     if len(shapes) != 1:
         raise CityError("select one closed NURBS curve")
     sampled = _sample(_curve(shapes[0]), om.MSpace.kWorld)
-    try:
+    with _refused():
         middle = area_centroid(parse_outline(sampled))
         layout = generate(sampled, (middle,))
-    except LayoutError as error:
-        raise CityError(str(error)) from None
-    warnings = []
+    warnings = _too_small(layout)
     unit = cmds.currentUnit(query=True, linear=True)
     if unit != "m":
         warnings.append(
             f"the scene unit is {unit}; the tool's sizes are in meters (block_size 20 = 20 m)"
         )
-    if not layout.lots:
-        warnings.append("the outline is too small for any lot: lower block_size")
     with _one_undo_step("Create city"):
         city = cmds.createNode("cityLayout", name="city")
         cmds.setAttr(f"{city}.grid_angle", layout.angle)
@@ -89,6 +109,29 @@ def create_city(curve):
 
 def add_center(city):
     """A new center at the outline's middle, connected to the city, as one undo step."""
-    middle = area_centroid(parse_outline(outline(city)))
+    with _refused():
+        middle = area_centroid(parse_outline(outline(city)))
     with _one_undo_step("Add center"):
         return _connect_center(city, middle)
+
+
+def redraw(city):
+    """Redraws the city from its inputs and settings, adding no undo step. Returns warnings.
+
+    Raises CityError on bad input, leaving the last good city as it is.
+    """
+    layout = _layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    draw.update(city, layout)
+    return _too_small(layout)
+
+
+def refit_grid(city):
+    """Turns the grid to the angle the generator picks for the outline now, as one undo step.
+
+    shortcut: undo puts grid_angle back but not the boxes; live update (M4) redraws them then.
+    """
+    layout = _layout(city, None)
+    with _one_undo_step("Refit grid"):
+        cmds.setAttr(f"{city}.grid_angle", layout.angle)
+        draw.update(city, layout)
+    return _too_small(layout)

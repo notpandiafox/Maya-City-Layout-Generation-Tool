@@ -8,28 +8,44 @@ from citymaya.rules import CityError
 WINDOW = "cityLayoutWindow"
 
 
-def _create_city(*_):
+def _selected_curve():
     selected = cmds.ls(selection=True, long=True)
-    try:
-        if len(selected) != 1:
-            raise CityError("select one closed NURBS curve")
-        _city, warnings = scene.create_city(selected[0])
-    except CityError as error:
-        cmds.warning(str(error))
-        return
-    for warning in warnings:
-        cmds.warning(warning)
+    if len(selected) != 1:
+        raise CityError("select one closed NURBS curve")
+    return selected[0]
 
 
-def _add_center(*_):
+def _the_city():
     cities = cmds.ls(type="cityLayout")
     if not cities:
-        cmds.warning("make a city first: select a closed curve and press Create city")
-        return
-    cmds.select(scene.add_center(cities[0]))
+        raise CityError("make a city first: select a closed curve and press Create city")
+    return cities[0]
 
 
-BUTTONS = [("Create city", _create_city), ("Add center", _add_center)]
+def _add_center():
+    cmds.select(scene.add_center(_the_city()))
+    return []
+
+
+def _button(action):
+    """A button's command: runs the action and shows its warnings, or why it was refused."""
+
+    def command(*_):
+        try:
+            warnings = action()
+        except CityError as error:
+            warnings = [str(error)]
+        for warning in warnings:
+            cmds.warning(warning)
+
+    return command
+
+
+BUTTONS = [
+    ("Create city", _button(lambda: scene.create_city(_selected_curve())[1])),
+    ("Refit grid", _button(lambda: scene.refit_grid(_the_city()))),
+    ("Add center", _button(_add_center)),
+]
 
 
 def show():  # pragma: no cover  (needs Maya's GUI: checked through the Maya driver)

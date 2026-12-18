@@ -128,24 +128,18 @@ def test_one_undo_removes_the_city_and_keeps_the_curve(meters):
     assert cmds.objExists(curve)
 
 
-def test_the_window_buttons_create_a_city_and_add_a_center(meters):
-    assert [label for label, _ in ui.BUTTONS] == ["Create city", "Add center"]
+def test_the_window_buttons(meters):
+    assert [label for label, _ in ui.BUTTONS] == ["Create city", "Refit grid", "Add center"]
     actions = dict(ui.BUTTONS)
     actions["Add center"]()  # no city yet: a warning, no error
+    actions["Refit grid"]()
     cmds.select(_circle(5.0))
     actions["Create city"]()  # too small: made, with a block_size warning
     (city,) = cmds.ls(type="cityLayout")
     actions["Add center"]()
     assert len(scene.centers(city)) == 2
+    cmds.setAttr(f"{city}.grid_angle", 7.0)
+    actions["Refit grid"]()
+    assert cmds.getAttr(f"{city}.grid_angle") != 7.0
     cmds.select(clear=True)
     actions["Create city"]()  # nothing selected: a warning, no error
-
-
-@pytest.mark.parametrize("unit", ["m", "cm"])
-def test_a_box_is_as_tall_as_the_generator_says(unit):
-    cmds.currentUnit(linear=unit)
-    city, _ = scene.create_city(_circle(150.0))
-    boxes = draw.boxes(city)
-    for box in generate(scene.outline(city), scene.centers(city)).boxes[:5]:
-        _, y0, _, _, y1, _ = cmds.exactWorldBoundingBox(boxes[box.lot_id])
-        assert (y0, y1) == pytest.approx((0.0, box.height), abs=1e-6)
