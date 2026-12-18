@@ -6,7 +6,14 @@ import pytest
 from helpers import rotate
 
 from citylayout import Box, generate
-from citymaya.rules import box_transform, ground_faces, sample_params
+from citymaya.rules import (
+    box_transform,
+    ground_faces,
+    paint_grid,
+    paint_plane,
+    paint_value,
+    sample_params,
+)
 
 
 def _maya_rotate_y(point, degrees):
@@ -29,11 +36,7 @@ def test_a_turned_box_lands_on_the_generators_footprint():
         assert (x + translate[0], z + translate[2]) == pytest.approx(expected)
 
 
-def test_ground_faces_point_up():
-    blocks = generate(rotate(((-200, -80), (200, -80), (200, 80), (-200, 80)), 25), ()).blocks
-    points, counts, connects = ground_faces(blocks)
-    assert counts == [4] * len(blocks)
-    assert sorted(connects) == list(range(len(points)))
+def _assert_faces_point_up(points, counts, connects):
     assert all(y == 0.0 for _, y, _ in points)
     start = 0
     for count in counts:
@@ -45,6 +48,48 @@ def test_ground_faces_point_up():
             for (x0, _, z0), (x1, _, z1) in zip(face, face[1:] + face[:1], strict=True)
         )
         assert normal_y > 0
+
+
+def test_ground_faces_point_up():
+    blocks = generate(rotate(((-200, -80), (200, -80), (200, 80), (-200, 80)), 25), ()).blocks
+    points, counts, connects = ground_faces(blocks)
+    assert counts == [4] * len(blocks)
+    assert sorted(connects) == list(range(len(points)))
+    _assert_faces_point_up(points, counts, connects)
+
+
+def test_the_paint_grid_covers_the_outline_with_a_vertex_every_quarter_block():
+    outline = ((-30.0, -12.0), (41.0, -12.0), (41.0, 25.0), (-30.0, 25.0))
+    origin, cell, columns, rows = paint_grid(outline, 20.0)
+    assert (origin, cell) == ((-30.0, -12.0), 5.0)
+    assert origin[0] + (columns - 1) * cell >= 41.0 > origin[0] + (columns - 2) * cell
+    assert origin[1] + (rows - 1) * cell >= 25.0 > origin[1] + (rows - 2) * cell
+
+
+def test_the_paint_plane_lays_vertices_row_by_row_along_z_and_faces_up():
+    points, counts, connects = paint_plane((10.0, -4.0), 2.0, 3, 2)
+    assert points == [
+        (10.0, 0.0, -4.0), (12.0, 0.0, -4.0), (14.0, 0.0, -4.0),
+        (10.0, 0.0, -2.0), (12.0, 0.0, -2.0), (14.0, 0.0, -2.0),
+    ]  # fmt: skip
+    assert counts == [4, 4]
+    _assert_faces_point_up(points, counts, connects)
+
+
+@pytest.mark.parametrize(
+    ("color", "value"),
+    [
+        ((0.5, 0.5, 0.5), 0.0),
+        ((1.0, 1.0, 1.0), 1.0),
+        ((0.0, 0.0, 0.0), -1.0),
+        ((0.75, 0.75, 0.75), 0.5),
+        ((1.0, 0.5, 0.0), 0.0),  # brightness: the mean of red, green and blue
+        ((2.0, 2.0, 2.0), 1.0),  # brighter than white is clamped
+        (None, 0.0),  # unpainted
+    ],
+)
+def test_a_painted_color_becomes_a_map_value(color, value):
+    assert paint_value(color) == pytest.approx(value)
 
 
 def test_sampling_a_closed_curve_never_repeats_its_start():

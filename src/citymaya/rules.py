@@ -1,5 +1,7 @@
 """The Maya side's pure rules. No maya imports, so CI tests them."""
 
+import math
+
 
 class CityError(Exception):
     """An action the tool refuses. The message says why, for the artist."""
@@ -32,3 +34,41 @@ def ground_faces(blocks):
         counts.append(len(block))
         connects.extend(range(start, start + len(block)))
     return points, counts, connects
+
+
+def paint_grid(outline, block_size):
+    """The paint ground's grid over the outline's bounding box: origin, cell, columns, rows.
+
+    A vertex every block_size / 4, the first at the box's lowest x and z.
+    """
+    xs, zs = [x for x, _ in outline], [z for _, z in outline]
+    cell = block_size / 4
+    columns = math.ceil((max(xs) - min(xs)) / cell) + 1
+    rows = math.ceil((max(zs) - min(zs)) / cell) + 1
+    return (min(xs), min(zs)), cell, columns, rows
+
+
+def paint_plane(origin, cell, columns, rows):
+    """Points (x, 0, z), face sizes and vertex indices of the paint ground, facing up.
+
+    Vertex r * columns + c is at origin + (c, r) * cell: rows run along z, like PaintedMap's.
+    """
+    x0, z0 = origin
+    points = [(x0 + c * cell, 0.0, z0 + r * cell) for r in range(rows) for c in range(columns)]
+    counts, connects = [], []
+    for r in range(rows - 1):
+        for c in range(columns - 1):
+            v = r * columns + c
+            counts.append(4)
+            connects += [v, v + columns, v + columns + 1, v + 1]  # clockwise in (x, z): up
+    return points, counts, connects
+
+
+def paint_value(color):
+    """A painted vertex's map value: mid grey 0, white +1, black -1, unpainted (None) 0.
+
+    Brightness is the mean of red, green and blue; brighter than white counts as white.
+    """
+    if color is None:
+        return 0.0
+    return max(-1.0, min(1.0, (color[0] + color[1] + color[2]) / 1.5 - 1.0))

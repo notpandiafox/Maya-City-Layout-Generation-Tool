@@ -57,6 +57,7 @@ def tick(*_):
         handle, _ = _watched[key]
         if handle.isValid():  # a deleted city waits in the undo queue: skip it
             _redraw(om.MFnDependencyNode(handle.object()).name(), key)
+            _pending.discard(key)  # the redraw stored the painted map on the city: not a change
 
 
 def start():

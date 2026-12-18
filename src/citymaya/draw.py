@@ -10,7 +10,7 @@ from contextlib import contextmanager
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya.rules import box_transform, ground_faces
+from citymaya.rules import box_transform, ground_faces, paint_plane
 
 
 @contextmanager
@@ -71,18 +71,27 @@ def _place(node, box):
     transform.setScale(scale)
 
 
+def _vertices(points):
+    to_cm = om.MDistance.uiToInternal  # the API works in centimeters
+    return [om.MPoint(to_cm(x), y, to_cm(z)) for x, y, z in points]
+
+
+def _mesh(parent, points, counts, connects, name):
+    """A mesh shape under `parent`. Undoing the step that made `parent` removes it too."""
+    shape = om.MFnMesh().create(_vertices(points), counts, connects, parent=_path(parent).node())
+    with _undo_off():
+        name = cmds.rename(om.MFnDagNode(shape).fullPathName(), name)
+        cmds.sets(name, edit=True, forceElement="initialShadingGroup")
+    return cmds.ls(name, long=True)[0]
+
+
 def _ground(parent, blocks):
     points, counts, connects = ground_faces(blocks)
-    to_cm = om.MDistance.uiToInternal
-    vertices = [om.MPoint(to_cm(x), y, to_cm(z)) for x, y, z in points]
     shapes = cmds.listRelatives(parent, shapes=True, fullPath=True)
     if not shapes:
-        shape = om.MFnMesh().create(vertices, counts, connects, parent=_path(parent).node())
-        with _undo_off():
-            name = cmds.rename(om.MFnDagNode(shape).fullPathName(), "cityStreetsShape")
-            cmds.sets(name, edit=True, forceElement="initialShadingGroup")
+        _mesh(parent, points, counts, connects, "cityStreetsShape")
     elif counts:  # filling a mesh with nothing leaves its old faces, so no blocks hides it
-        om.MFnMesh(_path(shapes[0])).createInPlace(vertices, counts, connects)
+        om.MFnMesh(_path(shapes[0])).createInPlace(_vertices(points), counts, connects)
     _show(parent, bool(counts))
 
 
@@ -112,3 +121,19 @@ def create(city, layout):
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
     cmds.connectAttr(f"{ground}.message", f"{city}.streets")
     update(city, layout)
+
+
+def paint_ground(grid):
+    """The paint ground for a paint grid, mid grey (map value 0), its colors on show.
+
+    It floats block_size / 20 over the street ground: seen from across a city, a smaller gap
+    lets the street ground show through it. Returns its shape.
+    """
+    origin, cell, columns, rows = grid
+    ground = cmds.createNode("transform", name="cityGround")
+    cmds.setAttr(f"{ground}.translateY", cell / 5)  # the cell is block_size / 4
+    shape = _mesh(ground, *paint_plane(origin, cell, columns, rows), "cityGroundShape")
+    mesh = om.MFnMesh(_path(shape))
+    mesh.setVertexColors([om.MColor((0.5, 0.5, 0.5))] * mesh.numVertices, range(mesh.numVertices))
+    cmds.setAttr(f"{shape}.displayColors", True)
+    return shape

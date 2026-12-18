@@ -13,9 +13,15 @@ def grid_angle(city):
 
 
 def layout(city, params=None):
-    """What generate() gives for the city's inputs, at its stored grid angle."""
+    """What generate() gives for the city's inputs and stored map, at its stored grid angle."""
     params = params or scene.params(city)
-    return generate(scene.outline(city), scene.centers(city), params, angle=grid_angle(city))
+    return generate(
+        scene.outline(city),
+        scene.centers(city),
+        params,
+        scene.painted_map(city),
+        angle=grid_angle(city),
+    )
 
 
 def assert_drawn(city, layout):

@@ -2,9 +2,9 @@
 
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
 
-Moves a center, then times the update live update runs for it. Exits with 1 if the median of
-30 updates is 100 ms or more. Headless, so viewport drawing isn't counted; the painted map
-joins in M5.
+With a paint ground, alternately moves a center and paints a stroke, then times the update
+live update runs for it, painted map included. Exits with 1 if the median of 30 updates is
+100 ms or more. Headless, so viewport drawing isn't counted.
 """
 
 import os
@@ -44,10 +44,18 @@ def main():
     locators += [scene.add_center(city) for _ in CENTERS[1:]]
     for locator, (x, z) in zip(locators, CENTERS, strict=True):
         cmds.move(x, 0, z, locator, absolute=True)
+    ground = scene.paint_ground(city)
+    vertices = cmds.polyEvaluate(ground, vertex=True)
     live.tick()
     times = []
     for run in range(RUNS):
-        cmds.move(CENTERS[0][0] + (run % 5 + 1) * 4.0, 0, CENTERS[0][1], locators[0], absolute=True)
+        if run % 2:  # a stroke: a band of 200 vertices, lighter or darker each time
+            first = (run * 997) % (vertices - 200)
+            grey = 0.2 if run % 4 == 1 else 0.8
+            cmds.polyColorPerVertex(f"{ground}.vtx[{first}:{first + 199}]", rgb=(grey,) * 3)
+        else:
+            x = CENTERS[0][0] + (run % 5 + 1) * 4.0
+            cmds.move(x, 0, CENTERS[0][1], locators[0], absolute=True)
         start = time.perf_counter()
         live.tick()
         times.append((time.perf_counter() - start) * 1000)
@@ -55,7 +63,7 @@ def main():
     lots = len(generate(scene.outline(city), scene.centers(city), angle=angle).lots)
     shown = sum(cmds.getAttr(f"{node}.visibility") for node in draw.boxes(city).values())
     median = statistics.median(times)
-    print(f"{lots} lots, {shown} boxes shown")
+    print(f"{lots} lots, {shown} boxes shown, {vertices} paint vertices")
     print(f"median {median:.1f} ms, fastest {min(times):.1f} ms, slowest {max(times):.1f} ms")
     if lots < 500:
         print(f"FAIL: only {lots} lots, the check needs at least 500")

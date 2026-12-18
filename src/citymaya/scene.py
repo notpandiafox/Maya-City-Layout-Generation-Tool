@@ -6,10 +6,11 @@ from dataclasses import fields
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout import LayoutError, Params, generate
+from citylayout import LayoutError, PaintedMap, Params, generate
 from citylayout.geometry import area_centroid, parse_outline
+from citylayout.model import check_params
 from citymaya import draw
-from citymaya.rules import CityError, sample_params
+from citymaya.rules import CityError, paint_grid, paint_value, sample_params
 
 
 @contextmanager
@@ -66,9 +67,46 @@ def params(city):
     return Params(**{f.name: cmds.getAttr(f"{city}.{f.name}") for f in fields(Params)})
 
 
+def _plug(city, name):
+    return om.MFnDependencyNode(om.MSelectionList().add(city).getDependNode(0)).findPlug(
+        name, False
+    )
+
+
+def _paint(city):
+    """Map values from the paint ground's colors, vertex by vertex; [] with no paint ground."""
+    plug = _plug(city, "ground")
+    if not plug.isDestination:
+        return []
+    plug.asMObject()  # reading the plug cleans it: live update's cue
+    shape = cmds.listConnections(f"{city}.ground", destination=False, shapes=True)[0]
+    colors = om.MFnMesh(om.MSelectionList().add(shape).getDagPath(0)).getVertexColors()
+    return [paint_value(None if c.r < 0 else (c.r, c.g, c.b)) for c in colors]
+
+
+def _store_map(city):
+    """Rewrites the node's map when the paint changed. Through OpenMaya: no undo step."""
+    values = _paint(city)
+    if values != (cmds.getAttr(f"{city}.map_values") or []):
+        data = om.MFnDoubleArrayData().create(om.MDoubleArray(values))
+        _plug(city, "map_values").setMObject(data)
+
+
+def painted_map(city):
+    """The painted map stored on the node, or None when nothing is stored."""
+    values = cmds.getAttr(f"{city}.map_values") or []
+    if not values:
+        return None
+    columns = cmds.getAttr(f"{city}.map_columns")
+    origin = (cmds.getAttr(f"{city}.map_origin_x"), cmds.getAttr(f"{city}.map_origin_z"))
+    rows = tuple(tuple(values[i : i + columns]) for i in range(0, len(values), columns))
+    return PaintedMap(origin, cmds.getAttr(f"{city}.map_cell"), rows)
+
+
 def _layout(city, angle):
+    _store_map(city)
     with _refused():
-        return generate(outline(city), centers(city), params(city), angle=angle)
+        return generate(outline(city), centers(city), params(city), painted_map(city), angle)
 
 
 def _connect_center(city, position):
@@ -137,3 +175,21 @@ def refit_grid(city):
         cmds.setAttr(f"{city}.grid_angle", layout.angle)
         draw.update(city, layout)
     return _too_small(layout)
+
+
+def paint_ground(city):
+    """A ground plane over the outline to paint the map on, connected to the city, as one undo
+    step. Returns its transform."""
+    if _plug(city, "ground").isDestination:
+        raise CityError("this city already has a paint ground; delete it to make a new one")
+    with _refused():
+        check_params(params(city))
+    origin, cell, columns, rows = grid = paint_grid(outline(city), params(city).block_size)
+    with _one_undo_step("Paint ground"):
+        shape = draw.paint_ground(grid)
+        for name, value in (("x", origin[0]), ("z", origin[1])):
+            cmds.setAttr(f"{city}.map_origin_{name}", value)
+        cmds.setAttr(f"{city}.map_cell", cell)
+        cmds.setAttr(f"{city}.map_columns", columns)
+        cmds.connectAttr(f"{shape}.outMesh", f"{city}.ground")
+    return cmds.listRelatives(shape, parent=True, fullPath=True)[0]

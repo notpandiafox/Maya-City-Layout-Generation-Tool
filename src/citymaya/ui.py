@@ -27,6 +27,11 @@ def _add_center():
     return []
 
 
+def _paint_ground():
+    cmds.select(scene.paint_ground(_the_city()))  # ready for Mesh Display > Paint Vertex Color
+    return []
+
+
 def _button(action):
     """A button's command: runs the action and shows its warnings, or why it was refused."""
 
@@ -45,6 +50,7 @@ BUTTONS = [
     ("Create city", _button(lambda: scene.create_city(_selected_curve())[1])),
     ("Refit grid", _button(lambda: scene.refit_grid(_the_city()))),
     ("Add center", _button(_add_center)),
+    ("Paint ground", _button(_paint_ground)),
 ]
 
 
