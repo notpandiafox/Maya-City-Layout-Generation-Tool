@@ -4,7 +4,8 @@ from citylayout.model import Params
 from cityusd.layout import layout_layer
 from cityusd.lost import check_lots, on_lots
 from cityusd.placements import placements_layer
-from cityusd.stage import ROOT, city_layer, root_layer, write_files
+from cityusd.stage import ROOT, root_layer, write_files
+from cityusd.streets import streets_layer
 
 
 def _write(folder, layers):
@@ -30,14 +31,18 @@ def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1
         {
             ROOT: root_layer(meters_per_unit),
             "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
-            "streets.usda": city_layer("streets.usda", meters_per_unit),
+            "streets.usda": streets_layer(layout, meters_per_unit),
             "layout.usda": layout_usda,
         },
     )
 
 
 def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
-    """Write only the generated layer, never placements.usda: what a regenerate does. The
+    """Write only the generated layers, never placements.usda: what a regenerate does. The
     placements, read back with read_placements(), say which frames it needs and which boxes
     to hide. Raises LostLot, writing nothing, if any would lose its lots."""
-    _write(folder, {"layout.usda": _layout(layout, params, placements, meters_per_unit, hidden)})
+    layout_usda = _layout(layout, params, placements, meters_per_unit, hidden)  # checks first
+    _write(
+        folder,
+        {"streets.usda": streets_layer(layout, meters_per_unit), "layout.usda": layout_usda},
+    )
