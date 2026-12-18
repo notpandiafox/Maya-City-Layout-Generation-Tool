@@ -36,7 +36,14 @@ python -m venv .venv
 .venv/Scripts/python -m coverage report        # fails below 100% lines + branches
 .venv/Scripts/python -m ruff check .
 .venv/Scripts/python -m ruff format --check .
+
+# Maya driver: check things in the real Maya yourself (see .claude/skills/maya/SKILL.md)
+.venv/Scripts/python tools/maya_driver/start.py          # opens Maya with the port
+.venv/Scripts/python tools/maya_driver/send.py file.py   # or -c "code", or stdin
+.venv/Scripts/python tools/maya_driver/smoke.py          # the driver's own test
 ```
+
+Never ask the user to test in Maya and paste errors back: use the Maya driver.
 
 The generation logic stays plain Python with no Maya imports, so it's tested outside Maya.
 Code that calls `maya.cmds` is tested headless in Maya 2027's Python 3.13:
