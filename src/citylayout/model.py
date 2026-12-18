@@ -57,6 +57,18 @@ class Layout:
     boxes: tuple[Box, ...]
 
 
+def parse_point(value, what):
+    """(x, z) as floats; LayoutError naming `what` if it isn't a finite pair."""
+    try:
+        x, z = value
+        point = (float(x), float(z))
+    except (TypeError, ValueError):
+        raise LayoutError(f"{what} {value!r} must be a pair (x, z) of numbers") from None
+    if not (math.isfinite(point[0]) and math.isfinite(point[1])):
+        raise LayoutError(f"{what} {point} is not finite")
+    return point
+
+
 def check_params(params):
     """Raise LayoutError naming the first parameter that is out of range."""
 
@@ -81,7 +93,8 @@ def check_params(params):
 
 
 def check_map(painted_map):
-    """Raise LayoutError for a bad cell size, ragged rows, or a value outside -1 to 1."""
+    """Raise LayoutError for a bad origin or cell size, ragged rows, or a value outside -1 to 1."""
+    parse_point(painted_map.origin, "map origin")
     if not 0 < painted_map.cell_size < math.inf:
         raise LayoutError(f"cell_size must be a finite number above 0, got {painted_map.cell_size}")
     rows = painted_map.values

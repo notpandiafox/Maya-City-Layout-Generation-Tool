@@ -2,6 +2,7 @@ import math
 import random
 
 import pytest
+from helpers import rotate
 from reference.naive_crossing import naive_self_crossing
 
 from citylayout import LayoutError
@@ -118,11 +119,6 @@ def test_parse_outline_rejects_bad_outlines(outline, message):
         parse_outline(outline)
 
 
-def _rotate(poly, degrees):
-    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
-    return tuple((x * c - z * s, x * s + z * c) for x, z in poly)
-
-
 def _angle_gap(a, b):
     """Distance between two grid angles, where 0 and 90 are the same grid."""
     d = (a - b) % 90
@@ -150,29 +146,29 @@ def test_convex_hull_is_counter_clockwise_without_inside_or_collinear_points():
 
 @pytest.mark.parametrize(("turn", "expected"), [(0, 0), (30, 30), (120, 30), (90, 0), (-15, 75)])
 def test_grid_angle_of_a_turned_rectangle(turn, expected):
-    assert grid_angle(_rotate(RECT, turn)) == pytest.approx(expected, abs=1e-9)
+    assert grid_angle(rotate(RECT, turn)) == pytest.approx(expected, abs=1e-9)
 
 
 def test_grid_angle_is_in_zero_to_ninety():
     for turn in range(0, 360, 7):
-        assert 0 <= grid_angle(_rotate(RECT, turn)) < 90
+        assert 0 <= grid_angle(rotate(RECT, turn)) < 90
 
 
 def test_grid_angle_tie_picks_the_smallest_angle():
     # A regular octagon's edges give the same smallest rectangle at 0 and 45 degrees.
     assert grid_angle(_octagon()) == pytest.approx(0, abs=1e-9)
-    assert grid_angle(_rotate(_octagon(), 30)) == pytest.approx(30)
-    assert grid_angle(_rotate(_octagon(), 60)) == pytest.approx(15)
+    assert grid_angle(rotate(_octagon(), 30)) == pytest.approx(30)
+    assert grid_angle(rotate(_octagon(), 60)) == pytest.approx(15)
     assert grid_angle(SQUARE) == 0.0
 
 
 def test_grid_angle_of_concave_outline_uses_its_hull():
-    assert grid_angle(_rotate(L_SHAPE, 10)) == pytest.approx(10)
+    assert grid_angle(rotate(L_SHAPE, 10)) == pytest.approx(10)
 
 
 def test_a_triangle_hull_ties_on_every_side_so_the_smallest_angle_wins():
     # Each side's rectangle is base x height, twice the triangle's area.
-    triangle = _rotate(((0.0, 0.0), (10.0, 0.0), (3.0, 8.0)), 50)
+    triangle = rotate(((0.0, 0.0), (10.0, 0.0), (3.0, 8.0)), 50)
     sides = zip(triangle, triangle[1:] + triangle[:1], strict=True)
     side_angles = [math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 90 for a, b in sides]
     assert grid_angle(triangle) == pytest.approx(min(side_angles))
@@ -191,11 +187,11 @@ def test_turning_an_outline_turns_the_grid_by_the_same_angle():
         checked += 1
         turn = rng.uniform(-180, 180)
         expected = (grid_angle(poly) + turn) % 90
-        assert _angle_gap(grid_angle(_rotate(poly, turn)), expected) < 1e-6, (poly, turn)
+        assert _angle_gap(grid_angle(rotate(poly, turn)), expected) < 1e-6, (poly, turn)
     assert checked > 150
 
 
 @pytest.mark.parametrize("turn", [-270, -180, -90, 90, 180, 270, 360, 450])
 def test_quarter_turns_give_angle_zero_not_almost_ninety(turn):
     # Without snapping, float noise turns the L-shape at 450 degrees into 89.99999999999997.
-    assert grid_angle(_rotate(L_SHAPE, turn)) == pytest.approx(0, abs=1e-9)
+    assert grid_angle(rotate(L_SHAPE, turn)) == pytest.approx(0, abs=1e-9)

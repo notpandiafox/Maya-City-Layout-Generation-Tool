@@ -2,7 +2,7 @@
 
 import math
 
-from citylayout.model import LayoutError
+from citylayout.model import LayoutError, parse_point
 
 
 def signed_area(poly):
@@ -77,10 +77,8 @@ def has_self_crossing(poly):
 def parse_outline(outline):
     """Validate an outline and return it as a tuple of float points, closing point dropped."""
     points = []
-    for x, z in outline:
-        point = (float(x), float(z))
-        if not (math.isfinite(point[0]) and math.isfinite(point[1])):
-            raise LayoutError(f"outline point {point} is not finite")
+    for value in outline:
+        point = parse_point(value, "outline point")
         if not points or point != points[-1]:
             points.append(point)
     if len(points) > 1 and points[-1] == points[0]:

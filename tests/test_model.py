@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from citylayout import Box, Layout, LayoutError, Lot, PaintedMap, Params
-from citylayout.model import check_map, check_params
+from citylayout.model import check_map, check_params, parse_point
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 
@@ -125,3 +125,26 @@ def test_check_map_accepts_full_range_and_empty():
 def test_check_map_rejects_bad_maps(painted_map, message):
     with pytest.raises(LayoutError, match=message):
         check_map(painted_map)
+
+
+def test_parse_point_accepts_pairs_of_numbers():
+    assert parse_point((1, 2), "center") == (1.0, 2.0)
+    assert parse_point([1.5, -2], "center") == (1.5, -2.0)
+
+
+@pytest.mark.parametrize("value", [(1, 2, 3), (1,), 5, ("a", 1), None])
+def test_parse_point_rejects_anything_but_a_pair(value):
+    with pytest.raises(LayoutError, match=r"^center .* must be a pair \(x, z\) of numbers"):
+        parse_point(value, "center")
+
+
+@pytest.mark.parametrize("value", [(math.nan, 0.0), (0.0, math.inf), (-math.inf, 1.0)])
+def test_parse_point_rejects_nan_and_infinity(value):
+    with pytest.raises(LayoutError, match=r"^outline point .* is not finite"):
+        parse_point(value, "outline point")
+
+
+@pytest.mark.parametrize("origin", [(math.nan, 0.0), (0.0, math.inf)])
+def test_check_map_rejects_a_bad_origin(origin):
+    with pytest.raises(LayoutError, match="^map origin"):
+        check_map(PaintedMap(origin, 1.0, ((0.0,),)))

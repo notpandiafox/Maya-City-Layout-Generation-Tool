@@ -1,20 +1,10 @@
 """generate(): check the input, then lay out the grid, the lots' influence and the boxes."""
 
-import math
-
 from citylayout.geometry import grid_angle, parse_outline
 from citylayout.influence import centers_or_centroid, influence
 from citylayout.lots import place_lots
-from citylayout.model import Box, Layout, LayoutError, Lot, Params, check_map, check_params
+from citylayout.model import Box, Layout, Lot, Params, check_map, check_params, parse_point
 from citylayout.rng import lot_stream
-
-
-def _parse_centers(centers):
-    parsed = tuple((float(x), float(z)) for x, z in centers)
-    for center in parsed:
-        if not (math.isfinite(center[0]) and math.isfinite(center[1])):
-            raise LayoutError(f"center {center} is not finite")
-    return parsed
 
 
 def generate(outline, centers, params=Params(), painted_map=None):
@@ -23,7 +13,7 @@ def generate(outline, centers, params=Params(), painted_map=None):
     if painted_map is not None:
         check_map(painted_map)
     poly = parse_outline(outline)
-    centers = centers_or_centroid(_parse_centers(centers), poly)
+    centers = centers_or_centroid(tuple(parse_point(c, "center") for c in centers), poly)
     angle = grid_angle(poly)
     blocks, placed = place_lots(poly, angle, params)
     side = params.block_size / params.lots_per_side - 2 * params.gap

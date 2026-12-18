@@ -3,10 +3,10 @@ import random
 from dataclasses import replace
 
 import pytest
+from helpers import fully_inside, rotate
 from reference.simple_clip import simple_lot_ids
 
 from citylayout import Params
-from citylayout.geometry import point_in_polygon, segments_intersect
 from citylayout.lots import place_lots
 
 P = Params()  # block 20, street 6, 2 lots per side: pitch 26, lots 10 wide
@@ -16,21 +16,8 @@ def _square(lo, hi):
     return ((lo, lo), (hi, lo), (hi, hi), (lo, hi))
 
 
-def _rotate(poly, degrees):
-    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
-    return tuple((x * c - z * s, x * s + z * c) for x, z in poly)
-
-
 def _ids(lots):
     return [lot_id for lot_id, _ in lots]
-
-
-def _fully_inside(corners, outline):
-    sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
-    edges = list(zip(outline, outline[1:] + outline[:1], strict=True))
-    return all(point_in_polygon(p, outline) for p in corners) and not any(
-        segments_intersect(*side, *edge) for side in sides for edge in edges
-    )
 
 
 def test_square_from_origin_by_hand():
@@ -89,14 +76,14 @@ def test_lots_sit_in_their_blocks_and_streets_are_street_width():
             ),
             0.0,
         ),
-        (_rotate(((0.0, 0.0), (300.0, 0.0), (300.0, 120.0), (0.0, 120.0)), 30), 30.0),
+        (rotate(((0.0, 0.0), (300.0, 0.0), (300.0, 120.0), (0.0, 120.0)), 30), 30.0),
     ],
 )
 def test_every_lot_is_fully_inside_the_outline(outline, angle):
     _, lots = place_lots(outline, angle, P)
     assert lots
     for _, corners in lots:
-        assert _fully_inside(corners, outline)
+        assert fully_inside(corners, outline)
 
 
 def test_l_shape_leaves_its_missing_corner_empty():
@@ -116,12 +103,10 @@ def test_l_shape_leaves_its_missing_corner_empty():
 def test_turning_outline_and_grid_together_turns_the_lots():
     rect = ((-150.0, -60.0), (150.0, -60.0), (150.0, 60.0), (-150.0, 60.0))
     _, flat = place_lots(rect, 0.0, P)
-    _, turned = place_lots(_rotate(rect, 30), 30.0, P)
+    _, turned = place_lots(rotate(rect, 30), 30.0, P)
     assert _ids(turned) == _ids(flat)
     for (_, a), (_, b) in zip(flat, turned, strict=True):
-        assert [v for xz in b for v in xz] == pytest.approx(
-            [v for xz in _rotate(a, 30) for v in xz]
-        )
+        assert [v for xz in b for v in xz] == pytest.approx([v for xz in rotate(a, 30) for v in xz])
 
 
 def test_lot_ids_are_unique_and_stable_when_the_outline_grows():

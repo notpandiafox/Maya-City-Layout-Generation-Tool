@@ -5,14 +5,10 @@ import random
 from dataclasses import replace
 
 import pytest
+from helpers import fully_inside, rotate
 
 from citylayout import LayoutError, PaintedMap, Params, generate
-from citylayout.geometry import area_centroid, point_in_polygon, segments_intersect
-
-
-def _rotate(poly, degrees):
-    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
-    return tuple((x * c - z * s, x * s + z * c) for x, z in poly)
+from citylayout.geometry import area_centroid, point_in_polygon
 
 
 def _ellipse(rx, rz, n=64):
@@ -23,11 +19,11 @@ def _ellipse(rx, rz, n=64):
     )
 
 
-CITY = _rotate(_ellipse(220.0, 160.0), 10)
+CITY = rotate(_ellipse(220.0, 160.0), 10)
 CENTERS = ((30.0, 20.0), (-120.0, -40.0))
 SQUARE = ((-150.0, -150.0), (150.0, -150.0), (150.0, 150.0), (-150.0, 150.0))
 L_SHAPE = ((0.0, 0.0), (240.0, 0.0), (240.0, 120.0), (120.0, 120.0), (120.0, 240.0), (0.0, 240.0))
-TURNED_RECT = _rotate(((-200.0, -80.0), (200.0, -80.0), (200.0, 80.0), (-200.0, 80.0)), 25)
+TURNED_RECT = rotate(((-200.0, -80.0), (200.0, -80.0), (200.0, 80.0), (-200.0, 80.0)), 25)
 ALL_BUILT = Params(min_density=1.0)
 
 
@@ -41,14 +37,6 @@ def _footprint(box):
     )
 
 
-def _fully_inside(corners, outline):
-    sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
-    edges = list(zip(outline, outline[1:] + outline[:1], strict=True))
-    return all(point_in_polygon(p, outline) for p in corners) and not any(
-        segments_intersect(*side, *edge) for side in sides for edge in edges
-    )
-
-
 def _nearest(point, centers):
     return min(math.dist(point, c) for c in centers)
 
@@ -58,7 +46,7 @@ def test_every_box_footprint_lies_inside_the_outline(outline):
     layout = generate(outline, ((60.0, 60.0),), ALL_BUILT)
     assert layout.boxes
     for box in layout.boxes:
-        assert _fully_inside(_footprint(box), outline)
+        assert fully_inside(_footprint(box), outline)
 
 
 def test_every_box_lies_inside_its_block_and_none_overlap():
@@ -69,7 +57,7 @@ def test_every_box_lies_inside_its_block_and_none_overlap():
         assert all(point_in_polygon(p, lots[box.lot_id].corners) for p in footprint)
         assert any(all(point_in_polygon(p, block) for p in footprint) for block in layout.blocks)
     # In the grid frame every footprint is an axis-aligned rectangle; no two may share area.
-    flat = [_rotate(_footprint(box), -layout.angle) for box in layout.boxes]
+    flat = [rotate(_footprint(box), -layout.angle) for box in layout.boxes]
     ranges = [
         (min(x for x, _ in f), max(x for x, _ in f), min(z for _, z in f), max(z for _, z in f))
         for f in flat
@@ -148,7 +136,7 @@ def test_growing_the_outline_leaves_existing_boxes_unchanged():
     # A box depends only on its lot id, the seed and its influence, so lots added elsewhere
     # (which come earlier in the lot order too) must not reshuffle the boxes already there.
     small = generate(CITY, CENTERS)
-    big = generate(_rotate(_ellipse(300.0, 240.0), 10), CENTERS)
+    big = generate(rotate(_ellipse(300.0, 240.0), 10), CENTERS)
     big_boxes = {b.lot_id: b for b in big.boxes}
     big_lots = {lot.id for lot in big.lots}
     assert len(big.lots) > len(small.lots) + 200
@@ -165,11 +153,11 @@ def test_rotating_the_input_rotates_the_layout():
     params = Params()
     base = generate(CITY, CENTERS, params)
     turn = 40.0  # base.angle is about 10, so the grid turns to about 50: no wrap past 90
-    turned = generate(_rotate(CITY, turn), _rotate(CENTERS, turn), params)
+    turned = generate(rotate(CITY, turn), rotate(CENTERS, turn), params)
     assert turned.angle == pytest.approx(base.angle + turn)
     assert [b.lot_id for b in turned.boxes] == [b.lot_id for b in base.boxes]
     for a, b in zip(base.boxes, turned.boxes, strict=True):
-        assert b.center == pytest.approx(_rotate((a.center,), turn)[0])
+        assert b.center == pytest.approx(rotate((a.center,), turn)[0])
         assert b.height == pytest.approx(a.height)
 
 
@@ -178,13 +166,13 @@ def test_rotating_past_ninety_rotates_the_shape_of_the_layout():
     # in play (every lot built, no jitter), the boxes must still turn with the outline.
     params = replace(ALL_BUILT, height_jitter=0.0)
     base = generate(CITY, CENTERS, params)
-    turned = generate(_rotate(CITY, 100.0), _rotate(CENTERS, 100.0), params)
+    turned = generate(rotate(CITY, 100.0), rotate(CENTERS, 100.0), params)
 
     def shape(layout, turn):
         return sorted(
             (round(x, 6), round(z, 6), round(b.height, 6))
             for b in layout.boxes
-            for x, z in _rotate((b.center,), turn)
+            for x, z in rotate((b.center,), turn)
         )
 
     assert shape(turned, 0) == shape(base, 100.0)
@@ -230,6 +218,9 @@ def test_tiny_outline_gives_an_empty_layout():
         ((CITY, (), Params(seed=1.5)), "seed"),
         ((CITY, (), Params(), PaintedMap((0.0, 0.0), 1.0, ((2.0,),))), "map value 2.0"),
         ((CITY, ((math.nan, 0.0),)), "center"),
+        ((((0, 0, 0), (100, 0, 0), (100, 0, 100)), ()), "outline point"),
+        ((CITY, ((10.0, 0.0, 5.0),)), "center"),
+        ((CITY, (), Params(), PaintedMap((math.nan, 0.0), 1.0, ((0.5,),))), "map origin"),
     ],
 )
 def test_bad_input_raises_layout_error(args, message):
