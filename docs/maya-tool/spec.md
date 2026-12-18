@@ -18,6 +18,9 @@ The city node has one attribute per `Params` field (same names and defaults as t
 plus `fit_tolerance` and `grid_angle`. Editing one updates the city. They are saved with the
 scene. Create city sets `grid_angle` to the angle the generator picks; after that only
 **Refit grid** or the artist changes it, so curve edits never turn the grid.
+The city node's inputs are connected, not copied: the curve's world-space shape and each
+center's position. The painted map is stored on the node as a grid of values, rewritten when
+the paint or image changes. That lets a compute node (the C++ node spec) recompute by itself.
 
 ### Window
 Buttons: **Create city** (from the selected curve), **Refit grid**, **Add center**,
