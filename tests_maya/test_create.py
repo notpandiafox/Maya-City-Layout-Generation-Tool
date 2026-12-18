@@ -152,3 +152,21 @@ def test_the_window_buttons(meters):
     actions["Paint ground"]()  # a second one is refused with a warning
     cmds.select(clear=True)
     actions["Create city"]()  # nothing selected: a warning, no error
+
+
+def _clips(camera):
+    return cmds.getAttr(f"{camera}.nearClipPlane"), cmds.getAttr(f"{camera}.farClipPlane")
+
+
+def test_create_city_fits_the_perspective_cameras_clip_planes_to_a_city(meters):
+    # A meters scene's cameras see 1 mm to 100 m: a city is cut off past 100 m, and its faces
+    # fight for depth from across it.
+    assert _clips("perspShape") == pytest.approx((0.001, 100.0))
+    close = cmds.camera(nearClipPlane=0.5, farClipPlane=50000.0)[1]
+    top = _clips("topShape")
+    scene.create_city(_circle())
+    assert _clips("perspShape") == pytest.approx((20.0 / 200, 20.0 * 1000))  # block_size 20
+    assert _clips(close) == pytest.approx((0.5, 50000.0))  # an artist's wider setting stays
+    assert _clips("topShape") == pytest.approx(top)  # orthographic depth doesn't fight
+    cmds.undo()
+    assert _clips("perspShape") == pytest.approx((0.001, 100.0))

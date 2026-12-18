@@ -118,6 +118,22 @@ def _connect_center(city, position):
     return locator
 
 
+def _fit_cameras(block_size):
+    """Raises perspective cameras' clip planes to see a whole city with clean depth.
+
+    A meters scene's cameras see 1 mm to 100 m: past 100 m the city is cut off, and from across
+    it faces fight for depth. Near goes to at least block_size / 200, far to block_size * 1000.
+    """
+    for camera in cmds.ls(type="camera"):
+        if not cmds.getAttr(f"{camera}.orthographic"):
+            for plane, least in (
+                ("nearClipPlane", block_size / 200),
+                ("farClipPlane", block_size * 1000),
+            ):
+                if cmds.getAttr(f"{camera}.{plane}") < least:
+                    cmds.setAttr(f"{camera}.{plane}", least)
+
+
 def create_city(curve):
     """The city for a closed NURBS curve, made as one undo step. Returns (city, warnings).
 
@@ -144,6 +160,7 @@ def create_city(curve):
         cmds.connectAttr(f"{shapes[0]}.worldSpace[0]", f"{city}.outline")
         _connect_center(city, middle)
         draw.create(city, layout)
+        _fit_cameras(params(city).block_size)
     return city, warnings
 
 
