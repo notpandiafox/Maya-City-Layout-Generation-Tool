@@ -21,3 +21,15 @@ jobs:
       - run: python -m ruff format --check .
       - run: python -m coverage run -m pytest
       - run: python -m coverage report
+
+  usd:
+    # usd-core 25.11 (Maya's USD) has wheels up to Python 3.13 only.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements-usd.txt
+      - run: python -m coverage run --source=cityusd -m pytest tests_usd
+      - run: python -m coverage report
