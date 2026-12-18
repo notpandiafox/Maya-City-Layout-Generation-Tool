@@ -222,6 +222,10 @@ def test_tiny_outline_gives_an_empty_layout():
         ((((0, 0, 0), (100, 0, 0), (100, 0, 100)), ()), "outline point"),
         ((CITY, ((10.0, 0.0, 5.0),)), "center"),
         ((CITY, (), Params(), PaintedMap((math.nan, 0.0), 1.0, ((0.5,),))), "map origin"),
+        ((((0.0, 0.0), (1e308, 0.0), (0.0, 1e308)), ()), "too large"),
+        ((((0.0, 0.0), (1e150, 0.0), (1e150, 1e150), (0.0, 1e150)), ()), "limit of 100000"),
+        ((SQUARE, (), Params(block_size=0.1, street_width=0.1, gap=0.0)), "raise block_size"),
+        ((SQUARE, (), Params(lots_per_side=300, gap=0.0)), "limit of 100000"),
     ],
 )
 def test_bad_input_raises_layout_error(args, message):

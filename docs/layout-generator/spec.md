@@ -78,7 +78,10 @@ For a lot centered at `p`:
 - a parameter is out of range (sizes and radius must be above 0,
   `lots_per_side` at least 1, `gap` smaller than half a lot,
   `min_height ≤ max_height`, `min_density` and `height_jitter` between 0 and 1),
-- a map value is outside -1 to 1.
+- a map value is outside -1 to 1,
+- the outline is so large its area overflows, or the grid over it would need
+  more than 100,000 lot cells (about 1 s of work; above it the artist raises
+  `block_size` instead of waiting on a frozen Maya).
 
 Centers outside the outline are allowed. An outline too small for any lot
 returns an empty layout, not an error. The Maya tool tells the artist.

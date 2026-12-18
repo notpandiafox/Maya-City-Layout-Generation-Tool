@@ -4,6 +4,9 @@ import math
 from bisect import bisect_right
 
 from citylayout.geometry import tolerance
+from citylayout.model import LayoutError
+
+MAX_GRID_CELLS = 100_000  # about 1 s of work: above it, stop instead of freezing Maya
 
 
 def _x_range_in_band(a, b, z0, z1):
@@ -48,9 +51,17 @@ def place_lots(outline, angle, params):
             math.floor((min(values) - half) / pitch), math.floor((max(values) - half) / pitch) + 1
         )
 
-    columns = block_range([x for x, _ in local])
+    xs, zs = [x for x, _ in local], [z for _, z in local]
+    # Counted as floats before any loop, so a huge outline gives inf and still stops here.
+    cells = ((max(xs) - min(xs)) / pitch + 2) * ((max(zs) - min(zs)) / pitch + 2) * n * n
+    if not cells <= MAX_GRID_CELLS:
+        raise LayoutError(
+            f"the grid needs about {cells:.0f} lots, over the limit of {MAX_GRID_CELLS}; "
+            "raise block_size or shrink the outline"
+        )
+    columns = block_range(xs)
     lots, blocks = [], {}
-    for j in block_range([z for _, z in local]):
+    for j in block_range(zs):
         for b in range(n):
             z0 = j * pitch + half + b * size
             z1 = z0 + size

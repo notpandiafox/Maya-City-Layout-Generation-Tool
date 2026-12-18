@@ -102,8 +102,11 @@ def parse_outline(outline):
         raise LayoutError(f"outline needs at least 3 distinct points, got {len(poly)}")
     if has_self_crossing(poly):  # first: a bow-tie's area is 0
         raise LayoutError("outline crosses itself")
-    if signed_area(poly) == 0:
+    area = signed_area(poly)
+    if area == 0:
         raise LayoutError("outline has no area")
+    if not math.isfinite(area):
+        raise LayoutError("outline is too large")
     return poly
 
 
