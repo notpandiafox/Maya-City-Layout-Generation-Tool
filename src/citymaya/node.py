@@ -2,8 +2,9 @@
 
 Its inputs are connected, not copied: the curve's world-space shape into `outline`, each center's
 world position into `centers`, the paint ground's mesh into `ground`. `boxes` and `streets` link
-to what the city drew. The painted map is stored as `map_origin_x`, `map_origin_z`, `map_cell`,
-`map_columns` and `map_values` (row by row along z), so a compute node can read it as is.
+to what the city drew. The map is stored as `map_origin_x`, `map_origin_z`, `map_cell`,
+`map_columns`, `map_rows` and `map_values` (row by row along z), so a compute node can read it as
+is. A loaded map image keeps its file path in `map_image` and its values in `map_image_values`.
 """
 
 from dataclasses import fields
@@ -39,12 +40,13 @@ class CityLayout(om.MPxNode):
         typed = om.MFnTypedAttribute()
         om.MPxNode.addAttribute(typed.create("outline", "outline", om.MFnData.kNurbsCurve))
         om.MPxNode.addAttribute(typed.create("ground", "ground", om.MFnData.kMesh))
-        om.MPxNode.addAttribute(typed.create("map_values", "map_values", om.MFnData.kDoubleArray))
+        for name in ("map_values", "map_image_values"):
+            om.MPxNode.addAttribute(typed.create(name, name, om.MFnData.kDoubleArray))
+        om.MPxNode.addAttribute(typed.create("map_image", "map_image", om.MFnData.kString))
         for name in ("map_origin_x", "map_origin_z", "map_cell"):
             om.MPxNode.addAttribute(numeric.create(name, name, om.MFnNumericData.kDouble, 0.0))
-        om.MPxNode.addAttribute(
-            numeric.create("map_columns", "map_columns", om.MFnNumericData.kInt, 0)
-        )
+        for name in ("map_columns", "map_rows"):
+            om.MPxNode.addAttribute(numeric.create(name, name, om.MFnNumericData.kInt, 0))
         unit, compound = om.MFnUnitAttribute(), om.MFnCompoundAttribute()
         axes = [
             unit.create(f"center{a}", f"center{a}", om.MFnUnitAttribute.kDistance) for a in "XYZ"

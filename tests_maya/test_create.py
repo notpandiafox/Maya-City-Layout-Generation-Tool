@@ -1,6 +1,7 @@
 """M2: Create city, Add center and the window's actions."""
 
 import pytest
+from drawn import png
 from maya import cmds
 from maya.api import OpenMaya as om
 
@@ -128,15 +129,18 @@ def test_one_undo_removes_the_city_and_keeps_the_curve(meters):
     assert cmds.objExists(curve)
 
 
-def test_the_window_buttons(meters):
+def test_the_window_buttons(meters, monkeypatch, tmp_path):
     assert [label for label, _ in ui.BUTTONS] == [
         "Create city",
         "Refit grid",
         "Add center",
         "Paint ground",
+        "Load map image",
     ]
     actions = dict(ui.BUTTONS)
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: None)  # cancelled
     actions["Add center"]()  # no city yet: a warning, no error
+    actions["Load map image"]()
     actions["Refit grid"]()
     actions["Paint ground"]()
     cmds.select(_circle(5.0))
@@ -150,6 +154,12 @@ def test_the_window_buttons(meters):
     actions["Paint ground"]()
     assert cmds.ls(selection=True) == ["cityGround"]
     actions["Paint ground"]()  # a second one is refused with a warning
+    actions["Load map image"]()
+    assert cmds.getAttr(f"{city}.map_image") is None
+    image = png(tmp_path / "grey.png", [[128]])
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [image])
+    actions["Load map image"]()
+    assert cmds.getAttr(f"{city}.map_image") == image
     cmds.select(clear=True)
     actions["Create city"]()  # nothing selected: a warning, no error
 

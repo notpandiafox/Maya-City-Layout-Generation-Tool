@@ -2,14 +2,16 @@
 
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
 
-With a paint ground, alternately moves a center and paints a stroke, then times the update
-live update runs for it, painted map included. Exits with 1 if the median of 30 updates is
+With a paint ground and a map image, alternately moves a center and paints a stroke, then times
+the update live update runs for it, map included. Exits with 1 if the median of 30 updates is
 100 ms or more. Headless, so viewport drawing isn't counted.
 """
 
+import ctypes
 import os
 import statistics
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -23,6 +25,7 @@ import maya.standalone  # noqa: E402
 
 maya.standalone.initialize()
 
+import maya.api.OpenMaya as om  # noqa: E402
 from bench_generate import CENTERS, OUTLINE  # noqa: E402
 from maya import cmds  # noqa: E402
 
@@ -45,6 +48,13 @@ def main():
     for locator, (x, z) in zip(locators, CENTERS, strict=True):
         cmds.move(x, 0, z, locator, absolute=True)
     ground = scene.paint_ground(city)
+    with tempfile.TemporaryDirectory() as folder:  # a 256 x 256 gradient, darker downward
+        image = om.MImage()
+        image.create(256, 256)
+        pixels = (ctypes.c_ubyte * (256 * 256 * 4)).from_address(image.pixels())
+        pixels[:] = [v for row in range(256) for _ in range(256) for v in (row,) * 3 + (255,)]
+        image.writeToFile(os.path.join(folder, "map.png"), "png")
+        scene.load_map_image(city, os.path.join(folder, "map.png"))
     vertices = cmds.polyEvaluate(ground, vertex=True)
     live.tick()
     times = []

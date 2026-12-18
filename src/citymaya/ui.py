@@ -32,6 +32,18 @@ def _paint_ground():
     return []
 
 
+def _load_map_image():
+    city = _the_city()
+    path = cmds.fileDialog2(
+        fileMode=1,
+        caption="Load map image",
+        fileFilter="Images (*.png *.jpg *.jpeg *.tif *.tiff *.exr *.iff *.bmp);;All files (*.*)",
+    )
+    if path:  # None when cancelled
+        scene.load_map_image(city, path[0])
+    return []
+
+
 def _button(action):
     """A button's command: runs the action and shows its warnings, or why it was refused."""
 
@@ -51,6 +63,7 @@ BUTTONS = [
     ("Refit grid", _button(lambda: scene.refit_grid(_the_city()))),
     ("Add center", _button(_add_center)),
     ("Paint ground", _button(_paint_ground)),
+    ("Load map image", _button(_load_map_image)),
 ]
 
 

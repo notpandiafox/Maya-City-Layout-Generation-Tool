@@ -72,3 +72,25 @@ def paint_value(color):
     if color is None:
         return 0.0
     return max(-1.0, min(1.0, (color[0] + color[1] + color[2]) / 1.5 - 1.0))
+
+
+def sample_image(pixels, width, height, columns, rows):
+    """Map values of an image laid over a map grid, row by row along z like PaintedMap's.
+
+    `pixels` are RGBA bytes as Maya's MImage gives them, bottom row first. The image's top is
+    -Z and its left -X; each grid vertex takes the nearest pixel.
+    """
+    values = []
+    for r in range(rows):
+        down = round(r * (height - 1) / max(rows - 1, 1))  # pixel rows from the top
+        for c in range(columns):
+            i = 4 * ((height - 1 - down) * width + round(c * (width - 1) / max(columns - 1, 1)))
+            values.append(paint_value((pixels[i] / 255, pixels[i + 1] / 255, pixels[i + 2] / 255)))
+    return values
+
+
+def combine_map(paint, image):
+    """Paint plus image, vertex by vertex, clamped to [-1, 1]. Either may be empty (absent)."""
+    if not paint or not image:
+        return list(paint or image)
+    return [max(-1.0, min(1.0, p + i)) for p, i in zip(paint, image, strict=True)]

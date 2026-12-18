@@ -8,10 +8,12 @@ from helpers import rotate
 from citylayout import Box, generate
 from citymaya.rules import (
     box_transform,
+    combine_map,
     ground_faces,
     paint_grid,
     paint_plane,
     paint_value,
+    sample_image,
     sample_params,
 )
 
@@ -97,3 +99,39 @@ def test_sampling_a_closed_curve_never_repeats_its_start():
     assert len(params) == 200
     assert params[0] == 2.0 and params[-1] < 10.0
     assert params[1] - params[0] == pytest.approx((10.0 - 2.0) / 200)
+
+
+def _rgba(rows_top_first):
+    """RGBA bytes as Maya's MImage gives them: bottom row first."""
+    return bytes(
+        v for row in reversed(rows_top_first) for grey in row for v in (grey,) * 3 + (255,)
+    )
+
+
+def test_an_image_lands_top_toward_minus_z_and_left_toward_minus_x():
+    W, B, G = 255, 0, 128
+    pixels = _rgba([[W, G, B], [G, G, G], [B, G, W]])  # 3 x 3, top row first
+    values = sample_image(pixels, 3, 3, columns=5, rows=3)
+    rows = [values[i : i + 5] for i in range(0, 15, 5)]
+    assert rows[0][0] == 1.0 and rows[0][-1] == -1.0  # top: -Z, left to right along +X
+    assert rows[-1][0] == -1.0 and rows[-1][-1] == 1.0  # bottom: +Z
+    assert rows[1] == pytest.approx([128 / 127.5 - 1] * 5)  # the grey middle row
+    assert rows[0][2] == pytest.approx(128 / 127.5 - 1)  # the middle column, nearest pixel
+
+
+def test_a_one_pixel_image_covers_the_whole_grid():
+    assert sample_image(_rgba([[255]]), 1, 1, columns=3, rows=2) == [1.0] * 6
+
+
+@pytest.mark.parametrize(
+    ("paint", "image", "values"),
+    [
+        ([], [], []),  # no map at all
+        ([0.5, -1.0], [], [0.5, -1.0]),
+        ([], [0.25, 0.0], [0.25, 0.0]),
+        ([0.5, -1.0, 0.75], [0.75, 0.5, -1.0], [1.0, -0.5, -0.25]),  # they add, clamped
+        ([-0.75], [-0.5], [-1.0]),
+    ],
+)
+def test_paint_and_image_add_clamped_to_plus_minus_one(paint, image, values):
+    assert combine_map(paint, image) == pytest.approx(values)

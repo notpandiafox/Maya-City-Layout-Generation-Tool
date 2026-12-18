@@ -1,4 +1,7 @@
-"""Checks shared by the Maya tests: is the city drawn as generate() says?"""
+"""Shared by the Maya tests: is the city drawn as generate() says, and made-up images."""
+
+import struct
+import zlib
 
 import pytest
 from maya import cmds
@@ -40,3 +43,18 @@ def assert_drawn(city, layout):
     assert cmds.getAttr(f"{ground}.visibility") == bool(layout.blocks)
     if layout.blocks:
         assert cmds.polyEvaluate(ground, face=True) == len(layout.blocks)
+
+
+def png(path, rows):
+    """A grey PNG written by hand, top row first as PNG stores it: no Maya code decides the
+    orientation the test checks."""
+
+    def chunk(kind, data):
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
+
+    raw = b"".join(b"\0" + bytes(v for grey in row for v in (grey,) * 3) for row in rows)
+    head = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0)
+    body = chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + body)
+    return str(path)

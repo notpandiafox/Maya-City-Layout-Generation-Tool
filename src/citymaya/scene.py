@@ -1,5 +1,6 @@
 """The city's inputs read from the scene, and the Create city and Add center actions."""
 
+import ctypes
 from contextlib import contextmanager
 from dataclasses import fields
 
@@ -10,7 +11,14 @@ from citylayout import LayoutError, PaintedMap, Params, generate
 from citylayout.geometry import area_centroid, parse_outline
 from citylayout.model import check_params
 from citymaya import draw
-from citymaya.rules import CityError, paint_grid, paint_value, sample_params
+from citymaya.rules import (
+    CityError,
+    combine_map,
+    paint_grid,
+    paint_value,
+    sample_image,
+    sample_params,
+)
 
 
 @contextmanager
@@ -85,8 +93,8 @@ def _paint(city):
 
 
 def _store_map(city):
-    """Rewrites the node's map when the paint changed. Through OpenMaya: no undo step."""
-    values = _paint(city)
+    """Rewrites the node's map when the paint or image changed. Through OpenMaya: no undo step."""
+    values = combine_map(_paint(city), cmds.getAttr(f"{city}.map_image_values") or [])
     if values != (cmds.getAttr(f"{city}.map_values") or []):
         data = om.MFnDoubleArrayData().create(om.MDoubleArray(values))
         _plug(city, "map_values").setMObject(data)
@@ -194,19 +202,52 @@ def refit_grid(city):
     return _too_small(layout)
 
 
+def _grid(city):
+    """The map grid: the stored one while a paint ground or an image uses it, so the two line up
+    vertex for vertex; otherwise a new one over the outline. Refuses bad settings."""
+    with _refused():
+        check_params(params(city))
+    if _plug(city, "ground").isDestination or cmds.getAttr(f"{city}.map_image_values"):
+        origin = (cmds.getAttr(f"{city}.map_origin_x"), cmds.getAttr(f"{city}.map_origin_z"))
+        cell = cmds.getAttr(f"{city}.map_cell")
+        return origin, cell, cmds.getAttr(f"{city}.map_columns"), cmds.getAttr(f"{city}.map_rows")
+    return paint_grid(outline(city), params(city).block_size)
+
+
+def _store_grid(city, grid):
+    (x, z), cell, columns, rows = grid
+    for name, value in (("origin_x", x), ("origin_z", z), ("cell", cell)):
+        cmds.setAttr(f"{city}.map_{name}", value)
+    cmds.setAttr(f"{city}.map_columns", columns)
+    cmds.setAttr(f"{city}.map_rows", rows)
+
+
 def paint_ground(city):
-    """A ground plane over the outline to paint the map on, connected to the city, as one undo
+    """A ground plane on the map grid to paint the map on, connected to the city, as one undo
     step. Returns its transform."""
     if _plug(city, "ground").isDestination:
         raise CityError("this city already has a paint ground; delete it to make a new one")
-    with _refused():
-        check_params(params(city))
-    origin, cell, columns, rows = grid = paint_grid(outline(city), params(city).block_size)
+    grid = _grid(city)
     with _one_undo_step("Paint ground"):
         shape = draw.paint_ground(grid)
-        for name, value in (("x", origin[0]), ("z", origin[1])):
-            cmds.setAttr(f"{city}.map_origin_{name}", value)
-        cmds.setAttr(f"{city}.map_cell", cell)
-        cmds.setAttr(f"{city}.map_columns", columns)
+        _store_grid(city, grid)
         cmds.connectAttr(f"{shape}.outMesh", f"{city}.ground")
     return cmds.listRelatives(shape, parent=True, fullPath=True)[0]
+
+
+def load_map_image(city, path):
+    """Lays an image over the map grid, top toward -Z, as one undo step. Its values are kept on
+    the city, so the scene doesn't need the file again."""
+    grid = _grid(city)
+    image = om.MImage()
+    try:
+        image.readFromFile(path)  # any format Maya reads, as 8-bit RGBA, bottom row first
+    except RuntimeError:
+        raise CityError(f"Maya can't read {path} as an image") from None
+    width, height = image.getSize()
+    pixels = (ctypes.c_ubyte * (width * height * 4)).from_address(image.pixels())
+    values = sample_image(pixels, width, height, grid[2], grid[3])
+    with _one_undo_step("Load map image"):
+        _store_grid(city, grid)
+        cmds.setAttr(f"{city}.map_image", path, type="string")
+        cmds.setAttr(f"{city}.map_image_values", values, type="doubleArray")
