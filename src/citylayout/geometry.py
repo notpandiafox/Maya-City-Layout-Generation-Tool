@@ -1,0 +1,95 @@
+"""Polygon basics: area, centroid, point in polygon, segment crossing, and the outline check."""
+
+import math
+
+from citylayout.model import LayoutError
+
+
+def signed_area(poly):
+    """Shoelace area: positive when the points run counter-clockwise."""
+    total = 0.0
+    for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1], strict=True):
+        total += x0 * z1 - x1 * z0
+    return total / 2
+
+
+def area_centroid(poly):
+    area = signed_area(poly)
+    cx = cz = 0.0
+    for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1], strict=True):
+        cross = x0 * z1 - x1 * z0
+        cx += (x0 + x1) * cross
+        cz += (z0 + z1) * cross
+    return (cx / (6 * area), cz / (6 * area))
+
+
+def point_in_polygon(point, poly):
+    """Even-odd ray cast along +x."""
+    px, pz = point
+    inside = False
+    for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1], strict=True):
+        if (z0 > pz) != (z1 > pz) and px < x0 + (pz - z0) * (x1 - x0) / (z1 - z0):
+            inside = not inside
+    return inside
+
+
+def _orient(a, b, c):
+    value = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return (value > 0) - (value < 0)
+
+
+def _within_box(a, b, p):
+    return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+
+
+def segments_intersect(a, b, c, d):
+    """True when segments ab and cd share any point, touching and overlapping included."""
+    o1, o2, o3, o4 = _orient(a, b, c), _orient(a, b, d), _orient(c, d, a), _orient(c, d, b)
+    if o1 != o2 and o3 != o4:
+        return True
+    return (
+        (o1 == 0 and _within_box(a, b, c))
+        or (o2 == 0 and _within_box(a, b, d))
+        or (o3 == 0 and _within_box(c, d, a))
+        or (o4 == 0 and _within_box(c, d, b))
+    )
+
+
+def has_self_crossing(poly):
+    """Sweep along x: an edge is only tested against earlier edges whose x-range reaches it."""
+    n = len(poly)
+    edges = [(poly[i], poly[(i + 1) % n]) for i in range(n)]
+    order = sorted(range(n), key=lambda i: min(edges[i][0][0], edges[i][1][0]))
+    active = []
+    for i in order:
+        a, b = edges[i]
+        left = min(a[0], b[0])
+        active = [j for j in active if max(edges[j][0][0], edges[j][1][0]) >= left]
+        for j in active:
+            if (i - j) % n in (1, n - 1):
+                continue  # neighbours share a corner by construction
+            if segments_intersect(a, b, *edges[j]):
+                return True
+        active.append(i)
+    return False
+
+
+def parse_outline(outline):
+    """Validate an outline and return it as a tuple of float points, closing point dropped."""
+    points = []
+    for x, z in outline:
+        point = (float(x), float(z))
+        if not (math.isfinite(point[0]) and math.isfinite(point[1])):
+            raise LayoutError(f"outline point {point} is not finite")
+        if not points or point != points[-1]:
+            points.append(point)
+    if len(points) > 1 and points[-1] == points[0]:
+        points.pop()
+    poly = tuple(points)
+    if len(poly) < 3:
+        raise LayoutError(f"outline needs at least 3 distinct points, got {len(poly)}")
+    if has_self_crossing(poly):  # first: a bow-tie's area is 0
+        raise LayoutError("outline crosses itself")
+    if signed_area(poly) == 0:
+        raise LayoutError("outline has no area")
+    return poly
