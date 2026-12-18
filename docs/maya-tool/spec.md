@@ -15,16 +15,19 @@
 
 ### Settings
 The city node has one attribute per `Params` field (same names and defaults as the generator),
-plus `fit_tolerance`. Editing one updates the city. They are saved with the scene.
+plus `fit_tolerance` and `grid_angle`. Editing one updates the city. They are saved with the
+scene. Create city sets `grid_angle` to the angle the generator picks; after that only
+**Refit grid** or the artist changes it, so curve edits never turn the grid.
 
 ### Window
-Buttons: **Create city** (from the selected curve), **Add center**, **Paint ground**,
-**Load map image**, **Swap asset** (with a **One building** check box), **Place asset**,
-**Lock / Unlock**, **Remove asset**.
+Buttons: **Create city** (from the selected curve), **Refit grid**, **Add center**,
+**Paint ground**, **Load map image**, **Swap asset** (with a **One building** check box),
+**Place asset**, **Lock / Unlock**, **Remove asset**.
 It only triggers actions; all state lives in the scene, so closing it changes nothing.
 
 ### Drawing and live update
-1. Create city samples the curve and draws one selectable box per built lot, and the streets'
+1. Create city samples the curve, places one center at the outline's middle (its area
+   centroid), stores the grid angle, and draws one selectable box per built lot, and the streets'
    ground.
 2. The city redraws while the artist drags a center, edits the curve, paints the map or changes
    a setting. No button press.
@@ -69,12 +72,15 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 19. A button action is one undo step. Live redraws add no undo steps of their own.
 
 ### Non-functional
-- Uses `citylayout.generate()` unchanged. Maya code is a separate package that imports it.
+- Uses `citylayout.generate()` as is (its one addition is the optional `angle`, M0), with no copy
+  of its logic. Maya code is a separate package that imports it.
 - Python. The C++ node later takes over the computing behind the same attributes.
 - **Speed:** one update of a 500-lot city, generate plus redraw, takes under 100 ms in Maya.
 
 ### Acceptance criteria
 - A circle curve and one center give boxes matching `generate()` on the sampled points.
+- A new city has one center at its middle. A curve edit never turns the grid; Refit grid
+  turns it to the generator's choice.
 - Moving a center, a curve CV, a painted vertex or a setting changes the boxes with no other
   action.
 - A bad curve leaves the last good city and warns.
@@ -97,6 +103,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | How an asset appears in Maya | A mayaUSD stage shape pointing at the file |
 | Grid change under unlocked assets (e.g. `block_size`) | Same lot id can then mean a different spot; the asset follows the id |
 | Outline sampling | 200 points |
+| No centers | Create city places one real center at the middle, so curve edits don't move "downtown" |
+| Grid angle | Stored when the city is made; only Refit grid recomputes it, as one undo step |
 | A building across a street | Use Place |
 
 ### Out of scope
@@ -104,7 +112,8 @@ USD export, the `mayapy` run, road and sidewalk meshes, bending streets, several
 scene, the C++ node.
 
 ### Flagged concerns
-- **The grid can turn** during a curve drag, moving every lot and unlocked asset at once.
+- **The grid turns only on Refit grid.** That moves every lot and unlocked asset at once, and
+  can lose lots under unlocked placements (the lost-lot rule applies).
 - **Redraw cost** is likely the real speed limit, not the generator. The plan should measure it
   first.
 - **Scope:** this is large. The plan should build it in slices that each work on their own:

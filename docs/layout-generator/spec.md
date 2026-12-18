@@ -28,7 +28,8 @@ reference its tests compare against.
   the sides of the smallest rectangle that encloses the outline, taken modulo
   90°, so it's in `[0°, 90°)`. Blocks are square, so either side gives the same
   grid. Grid lines pass through the world origin, so a grid line doesn't move
-  when the curve grows.
+  when the curve grows. A caller can pass the angle instead (`angle=`): the Maya
+  tool stores it when the city is created, so curve edits don't turn the grid.
 - **Block:** one square of the grid with streets around it.
 - **Lot:** a block split into `lots_per_side × lots_per_side` squares. A lot
   exists only if it lies entirely inside the outline.
@@ -79,6 +80,7 @@ For a lot centered at `p`:
   `lots_per_side` at least 1, `gap` smaller than half a lot,
   `min_height ≤ max_height`, `min_density` and `height_jitter` between 0 and 1),
 - a map value is outside -1 to 1,
+- a given `angle` is not a finite number,
 - the outline is so large its area overflows, or the grid over it would need
   more than 100,000 lot cells (about 1 s of work; above it the artist raises
   `block_size` instead of waiting on a frozen Maya).
@@ -135,7 +137,10 @@ class Layout:
 class LayoutError(ValueError): ...
 
 def generate(outline: Sequence[Point], centers: Sequence[Point],
-             params: Params = Params(), painted_map: PaintedMap | None = None) -> Layout
+             params: Params = Params(), painted_map: PaintedMap | None = None,
+             angle: float | None = None) -> Layout
+# angle: None picks the smallest enclosing rectangle's angle. A number is used
+# instead, wrapped into [0, 90) the same way.
 ```
 
 ## Non-functional requirements
@@ -195,6 +200,9 @@ lots exist.
 - **Grid direction:** rotating the outline and centers around the world origin
   rotates the whole layout the same way.
 - Lot ids are unique, and the same between runs.
+- Passing the angle `generate()` chose gives the same layout. With a fixed
+  angle, editing the outline away from a lot leaves its id and corners as
+  they were.
 - The same inputs twice give equal layouts. A different seed gives a different one.
 - No centers gives the same layout as one center at the area centroid.
 - Each bad input in "Bad input" raises `LayoutError`.
@@ -222,7 +230,7 @@ spec.
 
 - **The grid can turn.** A small curve edit can change which rectangle is the
   smallest enclosing one (for example on a nearly round outline), which turns
-  the whole grid and changes every lot.
+  the whole grid and changes every lot. Passing a stored `angle` avoids it.
 - **Empty band at the edge.** Lots must lie fully inside, so a strip along the
   curve stays empty. Smaller edge lots could fill it later.
 - **Absolute sizes.** The suggested defaults assume an outline a few hundred

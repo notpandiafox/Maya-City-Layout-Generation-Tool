@@ -1,6 +1,8 @@
 # Plan: Maya tool
 
-> Implements [the Maya tool spec](spec.md). Draft 1.
+> Implements [the Maya tool spec](spec.md). **Draft 2, approved.** Draft 2 adds M0 (a fixed
+> grid angle), a real center on Create city, and gaps found in review: `rotateY` sign, face
+> winding, `lotId` attributes, curve sampling and the task-list pointer.
 
 ### 1. Measured first
 The spec flagged redraw as the likely speed limit. Measured in the Maya 2027 GUI, 530 lots,
@@ -22,6 +24,9 @@ an update can run **during** a mouse drag. M4 settles that first.
 | City node | `cityLayout`, a Python API 2.0 plug-in node holding attributes, no compute | Maya loads the plug-in when the scene opens, so live update can resume; the C++ node can take over the same name and attributes |
 | Install | a module file `citylayout.mod` in the repo, found through `MAYA_MODULE_PATH` | Puts `plug-ins/` and `src/` on Maya's paths without copying files |
 | Boxes | one transform per lot, all instancing one cube; named after the lot id | Selectable one by one; fast enough (section 1) |
+| Box identity | a `lotId` string attribute on each box; code reads it, never the node name | Maya renames a node whose name is taken |
+| Grid angle | stored in the node's `grid_angle`, passed to `generate(angle=...)` | Curve edits don't slide lots under placed assets; Refit grid recomputes it on purpose |
+| Box turn | `rotateY = -angle` | Maya's +`rotateY` turns +X toward -Z; the generator's angle turns +X toward +Z |
 | Box lifetime | never deleted, only hidden, shown and added | Undo never points at a deleted node; live redraws need no undo entries |
 | Redraw writes | OpenMaya, not `cmds` | `cmds` would put every redraw on the undo queue |
 | Rules with no Maya in them | `citymaya/rules.py` | Tested in CI, under the 100% coverage gate |
@@ -63,21 +68,36 @@ centers and map of `bench/bench_generate.py`; `tools/maya_driver/` for every GUI
 One commit each, test first, stopping for you after each. Every task from M2 that adds an action
 also adds its window button.
 
+**M0. Fixed grid angle in the generator.** `generate(..., angle=None)`: a given angle is wrapped
+into `[0, 90)` and used instead of the computed one; a non-finite angle raises `LayoutError`.
+*Tests (CI):* passing the angle `generate()` chose gives the same layout; with a fixed angle, an
+outline edit away from a lot leaves its id and corners unchanged; 95 behaves as 5; NaN raises;
+the golden layout is unchanged.
+
 **M1. Harness and city node.** `mayapy` pytest setup (dev tools installed into `out/mayadeps`,
 Maya's own install untouched), the new command in `CLAUDE.md`, coverage settings for
-`citymaya`, the module file, the plug-in and node.
+`citymaya`, the module file, the plug-in and node. `CLAUDE.md`'s current task list points at
+this plan's section 4. `seed` is a 32-bit Maya int; `grid_angle` is a plain double.
 *Tests:* `citymaya` imports no maya (CI); the node's attributes and defaults match `Params`
-plus `fit_tolerance` = 0.25; values survive save and reopen.
+plus `fit_tolerance` = 0.25 and `grid_angle`; values survive save and reopen.
 
-**M2. Create city.** Sample the closed curve at 200 points, draw boxes and street ground, add
-center, the window.
-*Tests:* a circle and one center give exactly `generate()`'s boxes; an open curve,
-self-crossing curve and bad setting raise a warning and draw nothing new; too-small outline
-names `block_size`; non-meter scene warns; one undo removes the city.
+**M2. Create city.** Sample the closed curve at 200 points over its parameter range, never
+repeating the start (the generator rejects a real overshoot). Place one center locator at
+`citylayout.geometry.area_centroid`, store the layout's angle in `grid_angle`, draw boxes and
+street ground, add center, the window. `rules.box_transform(box)` gives translate and
+`rotateY = -angle`. Street ground faces are wound so their normals point up: lot corners run
+counter-clockwise in (x, z), which is clockwise seen from above. Each box gets a `lotId`.
+*Tests:* a circle and one center give exactly `generate()`'s boxes; a new city has one center
+at its middle; a 30° box turns the right way (CI); ground normals point +Y; a renamed box is
+still found by its `lotId`; an open curve, self-crossing curve and bad setting raise a warning
+and draw nothing new; too-small outline names `block_size`; non-meter scene warns; one undo
+removes the city.
 
-**M3. Bad input and reuse of boxes.** Redraw of an existing city: hide, show, add; keep the
-last good city on bad input and recover after.
-*Tests:* the four cases above on a redraw; no new undo entries.
+**M3. Bad input, reuse of boxes, Refit grid.** Redraw of an existing city: hide, show, add;
+keep the last good city on bad input and recover after. Refit grid recomputes the angle and
+redraws, as one undo step.
+*Tests:* the four cases above on a redraw; no new undo entries; a CV edit keeps `grid_angle`;
+Refit sets it to `generate()`'s choice and one undo puts it back.
 
 **M4. Live update.** First a spike in the GUI with a real mouse drag (computer use): which
 callback fires during a drag (attribute or world-matrix change, or a check before each viewport
@@ -123,7 +143,8 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
 
 ### 6. Risks
 - **Drag callbacks** (M4) are the one unproven point. M1 to M3 are needed either way.
-- **Grid turning** mid-drag moves every unlocked placement, and can trigger lost lots often.
+- **Grid turning** now happens only on Refit grid. It moves every unlocked placement at once
+  and can trigger lost lots, which M9's rule handles.
 - **Large ground planes** make painting reads slow. M5 times it on the benchmark outline.
 - **The lot id format is now an interface.** M8 parses it, so a change to it in the generator
   breaks multi-lot placements. A CI test pins the format from both sides.
