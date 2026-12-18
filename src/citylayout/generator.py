@@ -19,7 +19,8 @@ def generate(outline, centers, params=Params(), painted_map=None):
     side = params.block_size / params.lots_per_side - 2 * params.gap
     lots, boxes = [], []
     for lot_id, corners in placed:
-        center = (sum(x for x, _ in corners) / 4, sum(z for _, z in corners) / 4)
+        (x0, z0), (x1, z1), (x2, z2), (x3, z3) = corners
+        center = ((x0 + x1 + x2 + x3) / 4, (z0 + z1 + z2 + z3) / 4)  # plain adds, as in C++
         pull = influence(center, centers, params.falloff_radius, painted_map)
         lots.append(Lot(lot_id, corners, pull))
         draws = lot_stream(params.seed, lot_id)

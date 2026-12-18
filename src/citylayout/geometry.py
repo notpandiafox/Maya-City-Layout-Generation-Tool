@@ -137,7 +137,7 @@ def enclosing_rectangles(poly):
     hull = convex_hull(poly)
     rectangles = []
     for (x0, z0), (x1, z1) in zip(hull, hull[1:] + hull[:1], strict=True):
-        length = math.hypot(x1 - x0, z1 - z0)
+        length = math.sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0))
         ux, uz = (x1 - x0) / length, (z1 - z0) / length
         along = [x * ux + z * uz for x, z in hull]
         across = [z * ux - x * uz for x, z in hull]

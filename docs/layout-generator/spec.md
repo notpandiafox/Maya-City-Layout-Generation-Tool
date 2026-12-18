@@ -151,6 +151,32 @@ def generate(outline: Sequence[Point], centers: Sequence[Point],
   during live update, which is how this spec turns "smooth and natural" into
   a number.
 
+## What the C++ node copies
+
+The C++ node must give the same lots and boxes as this generator.
+`tests/golden/layout.json` is the shared check: one fixed city, with the same
+lot ids and box ids in the same order, and every number within `1e-9`. To get
+there the node copies the arithmetic, not just the formulas:
+
+- Plain `+ - * /` and `sqrt`, in the order the Python code writes them. No
+  `std::hypot` and no compensated sums: Python's `sum`, `math.dist` and
+  `math.hypot` round differently, so the generator doesn't use them (a test
+  checks this).
+- Degrees to radians as `x * (pi / 180)`, radians to degrees as
+  `x * (180 / pi)`.
+- The grid angle wrapped into `[0, 90)` the way Python's `%` does it:
+  `r = fmod(a, 90.0); if (r < 0) r += 90.0;`. Plain `fmod` keeps negative
+  angles negative.
+- Floating-point contraction off (`-ffp-contract=off`, no `/fp:fast`), so
+  `a * b + c` isn't fused into one rounding.
+- The random numbers exactly as `rng.py` makes them: FNV-1a 64 of the UTF-8
+  text `"{seed}:{lot id}"` seeds SplitMix64, and each draw is
+  `(x >> 11) * 2^-53`. Draw 1 decides the box, draw 2 is the height jitter.
+
+`cos`, `sin` and `atan2` come from the platform's math library and can differ
+in the last digit. The tolerance in Lots rule 3 keeps that from changing which
+lots exist.
+
 ## Acceptance criteria
 
 - Every box footprint lies inside the outline, for a square, an L-shaped

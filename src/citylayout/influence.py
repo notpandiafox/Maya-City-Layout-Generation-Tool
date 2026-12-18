@@ -38,6 +38,7 @@ def centers_or_centroid(centers, outline):
 
 def influence(point, centers, radius, painted_map=None):
     """Falloff from the nearest center plus the painted map, clamped to [0, 1]."""
-    nearest = min(math.dist(point, center) for center in centers)
+    px, pz = point
+    nearest = min(math.sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz)) for cx, cz in centers)
     painted = 0.0 if painted_map is None else sample_map(painted_map, point)
     return min(max(falloff(nearest, radius) + painted, 0.0), 1.0)
