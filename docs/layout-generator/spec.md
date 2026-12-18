@@ -25,9 +25,10 @@ reference its tests compare against.
   raises height and density, negative lowers them. The Maya tool fills it from
   vertex colors or a texture. Outside the grid the value is 0.
 - **Grid frame:** the street grid's direction. Its angle is the direction of
-  the long side of the smallest rectangle that encloses the outline. Grid lines
-  pass through the world origin, so a grid line doesn't move when the curve
-  grows.
+  the sides of the smallest rectangle that encloses the outline, taken modulo
+  90°, so it's in `[0°, 90°)`. Blocks are square, so either side gives the same
+  grid. Grid lines pass through the world origin, so a grid line doesn't move
+  when the curve grows.
 - **Block:** one square of the grid with streets around it.
 - **Lot:** a block split into `lots_per_side × lots_per_side` squares. A lot
   exists only if it lies entirely inside the outline.
@@ -184,8 +185,9 @@ spec.
 
 ## Flagged concerns
 
-- **The grid can flip.** For a nearly square outline, a small curve edit can
-  switch the long side, which turns the whole grid and changes every lot.
+- **The grid can turn.** A small curve edit can change which rectangle is the
+  smallest enclosing one (for example on a nearly round outline), which turns
+  the whole grid and changes every lot.
 - **Empty band at the edge.** Lots must lie fully inside, so a strip along the
   curve stays empty. Smaller edge lots could fill it later.
 - **Absolute sizes.** The suggested defaults assume an outline a few hundred
