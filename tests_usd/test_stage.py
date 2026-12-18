@@ -1,0 +1,78 @@
+"""U2: stage settings, the root file, safe writes and prim names (USD spec rules 1, 2, 13, 18)."""
+
+import pytest
+from pxr import Kind, Sdf, Usd, UsdGeom
+
+from cityusd.stage import LAYERS, ROOT, prim_names, write_city, write_files
+
+FILES = (ROOT, *LAYERS)
+
+
+def test_the_root_sublayers_placements_then_streets_then_layout(tmp_path):
+    write_city(tmp_path)
+    root = Sdf.Layer.FindOrOpen(str(tmp_path / ROOT))
+    assert list(root.subLayerPaths) == ["placements.usda", "streets.usda", "layout.usda"]
+
+
+@pytest.mark.parametrize("name", FILES)
+@pytest.mark.parametrize("meters_per_unit", [1.0, 0.01])
+def test_every_file_has_the_same_stage_settings(tmp_path, name, meters_per_unit):
+    write_city(tmp_path, meters_per_unit)
+    stage = Usd.Stage.Open(str(tmp_path / name))
+    assert UsdGeom.GetStageMetersPerUnit(stage) == meters_per_unit
+    assert UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y
+    assert stage.GetDefaultPrim().GetPath() == Sdf.Path("/City")
+
+
+def test_the_city_is_an_assembly_of_three_groups(tmp_path):
+    write_city(tmp_path)
+    stage = Usd.Stage.Open(str(tmp_path / ROOT))
+    assert stage.GetCompositionErrors() == []
+
+    def kind(path):
+        return Usd.ModelAPI(stage.GetPrimAtPath(path)).GetKind()
+
+    assert kind("/City") == Kind.Tokens.assembly
+    for group in ("/City/Layout", "/City/Streets", "/City/Placements"):
+        assert kind(group) == Kind.Tokens.group
+    # Each group lives in its own file, so each file has one owner.
+    for name, group in zip(LAYERS, ("Placements", "Streets", "Layout"), strict=True):
+        layer = Sdf.Layer.FindOrOpen(str(tmp_path / name))
+        assert [child.name for child in layer.GetPrimAtPath("/City").nameChildren] == [group]
+
+
+def test_writing_twice_gives_the_same_bytes(tmp_path):
+    write_city(tmp_path / "a")
+    write_city(tmp_path / "b")
+    for name in FILES:
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+
+
+def test_a_write_that_fails_partway_leaves_the_old_files(tmp_path):
+    write_files(tmp_path, {"one.usda": "old 1", "two.usda": "old 2"})
+    (tmp_path / "two.usda.tmp").mkdir()  # the second file can't be written
+    with pytest.raises(OSError):
+        write_files(tmp_path, {"one.usda": "new 1", "two.usda": "new 2"})
+    assert (tmp_path / "one.usda").read_text() == "old 1"
+    assert (tmp_path / "two.usda").read_text() == "old 2"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["one.usda", "two.usda", "two.usda.tmp"]
+
+
+def test_a_write_makes_its_folder(tmp_path):
+    write_files(tmp_path / "usd" / "city", {"one.usda": "1"})
+    assert (tmp_path / "usd" / "city" / "one.usda").read_text() == "1"
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["tower"], ("tower",)),
+        (["my tower", "1st_house", "a-b"], ("my_tower", "_st_house", "a_b")),
+        (["a", "a", "a"], ("a", "a_1", "a_2")),
+        (["a", "a", "a_1"], ("a", "a_1", "a_1_1")),
+        (["x y", "x_y"], ("x_y", "x_y_1")),
+    ],
+)
+def test_prim_names_are_valid_and_unique(names, expected):
+    assert prim_names(names) == expected
+    assert all(Sdf.Path.IsValidIdentifier(name) for name in expected)
