@@ -1,4 +1,5 @@
-"""placements.usda: the artist's assets, written from Placement records (USD spec rules 8-13)."""
+"""placements.usda: the artist's assets, written from Placement records and read back
+(USD spec rules 8-13, 16)."""
 
 import math
 import os
@@ -7,7 +8,8 @@ from pathlib import Path
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
 from cityusd.layout import frame_center, frame_name
-from cityusd.stage import city_layer, prim_names
+from cityusd.model import Placement
+from cityusd.stage import ROOT, city_layer, prim_names
 
 DOUBLE = UsdGeom.XformOp.PrecisionDouble
 
@@ -76,3 +78,37 @@ def _author(stage, placements, layout, meters_per_unit):
         prim.CreateAttribute("city:locked", Sdf.ValueTypeNames.Bool).Set(placement.locked)
         prim.CreateAttribute("city:source", Sdf.ValueTypeNames.String).Set(placement.source)
     return references
+
+
+def read_placements(folder):
+    """The placements in `folder`, as the records they were written from. Placements on lots
+    are put back in world space through the layout.usda they were written with."""
+    folder = Path(folder)
+    stage = Usd.Stage.Open(str(folder / ROOT))
+    layer = Sdf.Layer.FindOrOpen(str(folder / "placements.usda"))  # where the asset paths are
+    angle = stage.GetPrimAtPath("/City").GetCustomData()["city"]["gridAngle"]
+    world = UsdGeom.XformCache()
+    prims = list(stage.GetPrimAtPath("/City/Placements").GetChildren())
+    prims += [prim for frame in stage.GetPrimAtPath("/City/Lots").GetChildren() for prim in
+              frame.GetChildren()]  # fmt: skip
+    records = []
+    for prim in prims:
+        translate = prim.GetAttribute("xformOp:translate").Get()
+        turn = prim.GetAttribute("xformOp:rotateY").Get()
+        frame = prim.GetParent()
+        if frame.GetPath() != Sdf.Path("/City/Placements"):
+            translate = world.GetLocalToWorldTransform(frame).Transform(translate)
+            turn -= angle
+        (reference,) = layer.GetPrimAtPath(prim.GetPath()).referenceList.prependedItems
+        records.append(
+            Placement(
+                name=prim.GetName(),
+                asset=os.path.normpath(folder / reference.assetPath),
+                translate=tuple(translate),
+                rotate_y=turn,
+                lot_ids=tuple(prim.GetAttribute("city:lotIds").Get()),
+                locked=prim.GetAttribute("city:locked").Get(),
+                source=prim.GetAttribute("city:source").Get(),
+            )
+        )
+    return tuple(records)

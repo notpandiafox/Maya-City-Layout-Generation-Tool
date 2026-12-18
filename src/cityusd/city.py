@@ -2,6 +2,7 @@
 
 from citylayout.model import Params
 from cityusd.layout import layout_layer
+from cityusd.lost import check_lots, on_lots
 from cityusd.placements import placements_layer
 from cityusd.stage import ROOT, city_layer, root_layer, write_files
 
@@ -11,25 +12,32 @@ def _write(folder, layers):
 
 
 def _layout(layout, params, placements, meters_per_unit, hidden):
-    """layout.usda, with a frame for each unlocked building that spans several lots."""
-    rectangles = [p.lot_ids for p in placements if not p.locked and len(p.lot_ids) > 1]
+    """layout.usda, after checking no placement loses its lots: a frame for each unlocked
+    building across several lots, and the boxes under unlocked lot placements hidden."""
+    check_lots(layout, placements)
+    hanging = on_lots(placements)
+    rectangles = [p.lot_ids for p in hanging if len(p.lot_ids) > 1]
+    hidden = {*hidden, *(lot_id for p in hanging for lot_id in p.lot_ids)}
     return layout_layer(layout, params, meters_per_unit, hidden, rectangles)
 
 
 def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
-    """Write city.usda and all three layers. `hidden` lot ids get invisible boxes."""
+    """Write city.usda and all three layers. `hidden` lot ids get invisible boxes. Raises
+    LostLot, writing nothing, if an unlocked placement's lots aren't in the layout."""
+    layout_usda = _layout(layout, params, placements, meters_per_unit, hidden)  # checks first
     _write(
         folder,
         {
             ROOT: root_layer(meters_per_unit),
             "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
             "streets.usda": city_layer("streets.usda", meters_per_unit),
-            "layout.usda": _layout(layout, params, placements, meters_per_unit, hidden),
+            "layout.usda": layout_usda,
         },
     )
 
 
 def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
     """Write only the generated layer, never placements.usda: what a regenerate does. The
-    placements (as read back from placements.usda) say which rectangle frames it needs."""
+    placements, read back with read_placements(), say which frames it needs and which boxes
+    to hide. Raises LostLot, writing nothing, if any would lose its lots."""
     _write(folder, {"layout.usda": _layout(layout, params, placements, meters_per_unit, hidden)})

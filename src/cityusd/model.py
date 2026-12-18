@@ -14,3 +14,16 @@ class Placement:
     lot_ids: tuple[str, ...] = ()  # empty for a free placement
     locked: bool = True
     source: str = ""  # the Maya node it came from
+
+
+class LostLot(ValueError):
+    """A layout without some of the lots unlocked placements hang on (USD spec rule 17).
+    Written anyway, USD would drop those placements without a word."""
+
+    def __init__(self, lost):
+        self.lost = lost  # ((placement name, (lost lot id, ...)), ...)
+        lines = "\n".join(f"  {name}: {', '.join(lot_ids)}" for name, lot_ids in lost)
+        super().__init__(
+            "These placements would lose their lots, so nothing was written. Lock or remove "
+            f"them, or undo the change:\n{lines}"
+        )
