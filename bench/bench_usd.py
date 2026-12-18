@@ -7,7 +7,6 @@ and 5 locked ones, all of a cm, Z-up asset. Runs on Maya's own pxr without start
 tools/usd_tests.py. Exits with 1 if the median of 10 exports is 2 s or more.
 """
 
-import os
 import statistics
 import sys
 import tempfile
@@ -15,12 +14,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# shortcut: one mayaUSD version, as in tools/usd_tests.py; update both when mayaUSD updates.
-MAYA_USD = Path("C:/Program Files/Autodesk/MayaUSD/Maya2027/0.38.0/mayausd/USD")
-os.environ["PATH"] = os.pathsep.join(
-    [str(MAYA_USD / "lib"), str(MAYA_USD / "bin"), os.environ.get("PATH", "")]
-)
-sys.path[:0] = [str(MAYA_USD / "lib" / "python"), str(ROOT / "src"), str(ROOT / "bench")]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "src"), str(ROOT / "bench")]
+
+import maya_usd  # noqa: E402
+
+maya_usd.use()
 
 from bench_generate import CENTERS, MAP, OUTLINE  # noqa: E402
 

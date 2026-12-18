@@ -7,21 +7,14 @@ without starting Maya: its USD folders only need to be on PATH and PYTHONPATH, w
 for these tests and the subprocesses they start. Fails below 100% lines and branches of cityusd.
 """
 
-import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-# shortcut: one mayaUSD version, the one installed with Maya 2027; update it when mayaUSD updates.
-MAYA_USD = Path("C:/Program Files/Autodesk/MayaUSD/Maya2027/0.38.0/mayausd/USD")
+import maya_usd
 
-os.environ["PATH"] = os.pathsep.join(
-    [str(MAYA_USD / "lib"), str(MAYA_USD / "bin"), os.environ.get("PATH", "")]
-)
-os.environ["PYTHONPATH"] = os.pathsep.join(
-    filter(None, [str(MAYA_USD / "lib" / "python"), os.environ.get("PYTHONPATH")])
-)
-sys.path[:0] = [str(ROOT / "out" / "mayadeps"), str(MAYA_USD / "lib" / "python")]
+ROOT = Path(__file__).resolve().parent.parent
+maya_usd.use()
+sys.path.insert(0, str(ROOT / "out" / "mayadeps"))
 
 import coverage  # noqa: E402
 import pytest  # noqa: E402

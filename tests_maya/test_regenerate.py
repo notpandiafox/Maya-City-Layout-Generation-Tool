@@ -8,7 +8,6 @@ import pytest
 from maya import cmds
 from pxr import Usd, UsdGeom
 
-from citylayout import generate
 from citymaya import scene
 from cityusd import Placement, write_city
 from cityusd.layout import lot_center
@@ -21,8 +20,7 @@ _spec.loader.exec_module(regenerate)
 
 
 def _layout(city):
-    angle = cmds.getAttr(f"{city}.grid_angle")
-    return generate(scene.outline(city), scene.centers(city), scene.params(city), angle=angle)
+    return scene._layout(city, cmds.getAttr(f"{city}.grid_angle"))
 
 
 def _lots(layout):
@@ -138,3 +136,15 @@ def test_a_scene_with_no_city_exits_with_1(tmp_path, capsys):
     assert regenerate.main([str(path), str(tmp_path / "usd")]) == 1
     assert "no city" in capsys.readouterr().err
     assert not (tmp_path / "usd").exists()
+
+
+def test_an_export_in_another_unit_exits_with_1_and_changes_no_file(city, tmp_path, capsys):
+    city, path, before, _ = city  # the scene is in meters
+    folder = tmp_path / "usd"
+    write_city(folder, before, scene.params(city), meters_per_unit=0.01)  # exported in cm
+    files = {p.name: p.read_bytes() for p in folder.iterdir()}
+
+    assert regenerate.main([str(path), str(folder)]) == 1
+
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == files
+    assert "unit" in capsys.readouterr().err
