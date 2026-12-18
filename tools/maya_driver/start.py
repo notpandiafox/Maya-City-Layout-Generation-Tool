@@ -38,6 +38,10 @@ def start(timeout=300):
         MAYA_DRIVER_DIR=str(HERE),
         MAYA_DRIVER_PORT=str(PORT),
         MAYA_DRIVER_LOG=str(OUT_DIR / "script_editor.log"),
+        # Finds citylayout.mod, so Maya loads the tool's plug-in and package from this repo.
+        MAYA_MODULE_PATH=os.pathsep.join(
+            filter(None, [str(HERE.parent.parent), os.environ.get("MAYA_MODULE_PATH")])
+        ),
     )
     with open(OUT_DIR / "maya_output.log", "w") as log:
         subprocess.Popen(
