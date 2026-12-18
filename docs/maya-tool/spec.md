@@ -19,7 +19,8 @@ plus `fit_tolerance`. Editing one updates the city. They are saved with the scen
 
 ### Window
 Buttons: **Create city** (from the selected curve), **Add center**, **Paint ground**,
-**Load map image**, **Swap asset**, **Place asset**, **Lock / Unlock**, **Remove asset**.
+**Load map image**, **Swap asset** (with a **One building** check box), **Place asset**,
+**Lock / Unlock**, **Remove asset**.
 It only triggers actions; all state lives in the scene, so closing it changes nothing.
 
 ### Drawing and live update
@@ -40,23 +41,27 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 
 ### Placements
 9. **Swap:** select boxes, pick a USD file. Each box is replaced by that asset, centered on its
-   lot and turned to the grid. Unlocked by default.
+   lot and turned to the grid. Unlocked by default. With **One building** on, the selected
+   boxes get one asset together instead. Their lots must lie in one block. The building covers
+   the smallest rectangle of lots holding them (empty lots inside it included), is centered on
+   it, and turned to the grid.
 10. **Place:** pick a USD file; it appears as a free placement the artist moves anywhere.
     Locked by default.
 11. Boxes that a locked or free placement overlaps are hidden, and return when it moves away
-    or is removed. An unlocked lot placement hides its own lot's box.
+    or is removed. An unlocked lot placement hides the boxes of all its lots.
 12. An unlocked placement keeps its offset and rotation relative to its lot, so an artist's
     nudge is never undone.
 13. Assets are never scaled by the artist's sizes or the box's: only units and up-axis are
     converted, from the USD file's settings to the scene's.
 14. **Fit warning:** after a swap, warn if the asset's width, depth or height differs from the
-    box's by more than `fit_tolerance`.
+    box's by more than `fit_tolerance`. A one-building swap compares against its rectangle's
+    footprint and its tallest box.
 15. **Street warning:** warn when a placement's footprint leaves its block or the outline.
 16. **Lost lot:** if an update would remove the lot under an unlocked placement, the city stops
     updating, keeps the last good layout, and reports an error naming the placements and lots.
     It resumes once the artist locks or removes them, or reverts the edit. A placement is never
-    deleted or moved by this.
-17. Each placement stores its asset path, transform, lot id and lock, for the USD export spec
+    deleted or moved by this. A placement on several lots counts as lost if any of them is.
+17. Each placement stores its asset path, transform, lot ids and lock, for the USD export spec
     to read.
 
 ### Scene behaviour
@@ -80,6 +85,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 - A lost lot stops updates, names the placement, and deletes nothing.
 - Save and reopen gives the same city, and it still updates.
 - One undo reverses a swap.
+- Two boxes swapped as one building give one asset centered between them, hiding both. Boxes
+  in two blocks are refused with a message naming the street.
 - The speed target is met on 500 lots.
 
 ### Resolved open questions
@@ -90,6 +97,7 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | How an asset appears in Maya | A mayaUSD stage shape pointing at the file |
 | Grid change under unlocked assets (e.g. `block_size`) | Same lot id can then mean a different spot; the asset follows the id |
 | Outline sampling | 200 points |
+| A building across a street | Use Place |
 
 ### Out of scope
 USD export, the `mayapy` run, road and sidewalk meshes, bending streets, several cities in one

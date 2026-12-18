@@ -1,0 +1,129 @@
+# Plan: Maya tool
+
+> Implements [the Maya tool spec](spec.md). Draft 1.
+
+### 1. Measured first
+The spec flagged redraw as the likely speed limit. Measured in the Maya 2027 GUI, 530 lots,
+290 boxes, one transform per lot:
+
+| Step | Median |
+|---|---|
+| `generate()` | 13 ms |
+| Write every transform (OpenMaya) | 2 ms |
+| Viewport refresh | 8 ms instanced, 11 ms separate meshes |
+
+About 25 ms against a 100 ms target, so plain transforms are enough. Not yet measured: whether
+an update can run **during** a mouse drag. M4 settles that first.
+
+### 2. Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| City node | `cityLayout`, a Python API 2.0 plug-in node holding attributes, no compute | Maya loads the plug-in when the scene opens, so live update can resume; the C++ node can take over the same name and attributes |
+| Install | a module file `citylayout.mod` in the repo, found through `MAYA_MODULE_PATH` | Puts `plug-ins/` and `src/` on Maya's paths without copying files |
+| Boxes | one transform per lot, all instancing one cube; named after the lot id | Selectable one by one; fast enough (section 1) |
+| Box lifetime | never deleted, only hidden, shown and added | Undo never points at a deleted node; live redraws need no undo entries |
+| Redraw writes | OpenMaya, not `cmds` | `cmds` would put every redraw on the undo queue |
+| Rules with no Maya in them | `citymaya/rules.py` | Tested in CI, under the 100% coverage gate |
+| Maya code tests | pytest in `mayapy`, in `tests_maya/` | Maya can't run on GitHub |
+
+`shortcut:` hidden boxes pile up if the grid turns many times in one session. Delete them on
+scene open if scenes get heavy.
+
+**Units:** the OpenMaya API works in centimeters whatever the scene's unit is. Every value
+crossing it is converted with `om.MDistance`, and tests run in a meter scene and a cm scene.
+
+### 3. Layout
+
+```
+citylayout.mod
+plug-ins/cityLayoutPlugin.py   registers the node, reattaches live update on scene open
+src/citymaya/
+  __init__.py                  imports no maya
+  rules.py                     pure: map colors, footprints and overlap, fit, lot frames, lost lots,
+                               lot id parsing and the lot rectangle for one building
+  node.py                      the cityLayout node and its attributes (from Params' fields)
+  scene.py                     reads outline, centers, settings, map
+  draw.py                      boxes and street ground
+  live.py                      callbacks: what changed, when to redraw
+  placements.py                swap, place, follow, lock, remove
+  ui.py                        the window; buttons call the functions above
+tests/test_rules.py            CI
+tests_maya/                    mayapy, with small .usda assets as fixtures
+bench/bench_maya.py            one full update, 500 lots
+```
+
+In the scene: `city` (the node), group `cityBoxes`, group `cityPlacements`, `cityStreets`,
+`cityGround`.
+
+Reused as is: `generate`, `Params`, `PaintedMap`, `LayoutError` from `citylayout`; the outline,
+centers and map of `bench/bench_generate.py`; `tools/maya_driver/` for every GUI check.
+
+### 4. Tasks, in build order
+One commit each, test first, stopping for you after each. Every task from M2 that adds an action
+also adds its window button.
+
+**M1. Harness and city node.** `mayapy` pytest setup (dev tools installed into `out/mayadeps`,
+Maya's own install untouched), the new command in `CLAUDE.md`, coverage settings for
+`citymaya`, the module file, the plug-in and node.
+*Tests:* `citymaya` imports no maya (CI); the node's attributes and defaults match `Params`
+plus `fit_tolerance` = 0.25; values survive save and reopen.
+
+**M2. Create city.** Sample the closed curve at 200 points, draw boxes and street ground, add
+center, the window.
+*Tests:* a circle and one center give exactly `generate()`'s boxes; an open curve,
+self-crossing curve and bad setting raise a warning and draw nothing new; too-small outline
+names `block_size`; non-meter scene warns; one undo removes the city.
+
+**M3. Bad input and reuse of boxes.** Redraw of an existing city: hide, show, add; keep the
+last good city on bad input and recover after.
+*Tests:* the four cases above on a redraw; no new undo entries.
+
+**M4. Live update.** First a spike in the GUI with a real mouse drag (computer use): which
+callback fires during a drag (attribute or world-matrix change, or a check before each viewport
+draw). Then center drag, curve CV edit, setting change, save and reopen. `bench_maya.py`.
+*Tests:* each kind of edit changes the boxes with no other call; reopening still updates; a
+full update is under 100 ms. A real drag is checked in the GUI and screenshotted.
+*If nothing fires during a drag,* stop and come back to you: the spec's "while the artist
+drags" would need to change.
+
+**M5. Paint ground.** A plane over the outline with a vertex every `block_size / 4`, read as a
+`PaintedMap`. Grey 0.5 is 0, unpainted is 0.
+*Tests:* white raises, black lowers, unpainted changes nothing; repainting updates.
+
+**M6. Map image.** Sampled onto the same grid, added to the paint, clamped.
+*Tests:* a small made-up image lands the right way up (top is -Z); image plus paint add.
+
+**M7. Swap, place, remove.** A placement is a transform (asset path, lot ids, lock) over a
+mayaUSD stage shape; units and up-axis are converted on a node in between.
+*Tests:* a cm, Z-up asset comes in at true size with placement scale 1; swapping several boxes;
+remove brings the box back; one undo reverses a swap.
+
+**M8. One building across lots.** `rules.lot_rectangle(lot ids, layout)` reads each id's block
+and lot numbers (`lot_{i}_{j}_{a}_{b}`, `m` for minus) and returns the covering rectangle, its
+center and size, or an error naming the reason. The swap and the check box use it.
+*Tests (CI):* two side-by-side lots, two diagonal lots (rectangle takes in the other two), one
+lot (same as a normal swap), lots in two blocks refused, ids with `m`. *(mayapy):* one asset,
+centered, both boxes hidden, one undo reverses it.
+
+**M9. Follow, lock, lost lot.** Each placement remembers the lot frame it was last set from (for
+several lots, their rectangle's), so the artist's offset is what's left over.
+*Tests:* unlocked follows with its nudge kept, single and multi-lot; locked never moves; a lost
+lot, or one lost lot of several, stops updates, names placements and lots, deletes nothing, and
+resumes after lock, remove or undo.
+
+**M10. Hiding and warnings.** Hide boxes under free and locked placements; fit and street
+warnings (a multi-lot swap is measured against its rectangle and tallest box).
+*Tests:* boxes return when the placement moves away; warnings fire just over the limit and not
+just under (the maths in CI, the wiring in `mayapy`).
+
+### 5. Done when
+Every acceptance criterion in the spec has a passing test, the four feedback-loop commands, the
+`mayapy` tests and both benchmarks pass, CI is green, and a real drag has been seen updating.
+
+### 6. Risks
+- **Drag callbacks** (M4) are the one unproven point. M1 to M3 are needed either way.
+- **Grid turning** mid-drag moves every unlocked placement, and can trigger lost lots often.
+- **Large ground planes** make painting reads slow. M5 times it on the benchmark outline.
+- **The lot id format is now an interface.** M8 parses it, so a change to it in the generator
+  breaks multi-lot placements. A CI test pins the format from both sides.
