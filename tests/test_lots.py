@@ -6,7 +6,7 @@ import pytest
 from helpers import fully_inside, rotate
 from reference.simple_clip import simple_lot_ids
 
-from citylayout import Params
+from citylayout import Params, generate
 from citylayout.lots import place_lots
 
 P = Params()  # block 20, street 6, 2 lots per side: pitch 26, lots 10 wide
@@ -124,6 +124,47 @@ def test_an_outline_exactly_on_a_lot_counts_as_outside():
     assert place_lots(_square(3.0, 13.0), 0.0, P) == ((), ())
     _, lots = place_lots(_square(2.999, 13.001), 0.0, P)
     assert _ids(lots) == ["lot_0_0_0_0"]
+
+
+def _lot_ids(outline):
+    return {lot.id for lot in generate(outline, ()).lots}
+
+
+@pytest.mark.parametrize("degrees", [17, 30, 45, 61])
+def test_turning_an_outline_that_touches_lots_keeps_the_same_lots(degrees):
+    # The square's sides lie exactly on lot edges. Turned, float noise must not let them in.
+    square = _square(3.0, 203.0)
+    assert len(_lot_ids(square)) == 196
+    assert _lot_ids(rotate(square, degrees)) == _lot_ids(square)
+
+
+def test_a_grid_snapped_turned_square_keeps_the_same_lots_as_a_straight_one():
+    # Sides along 3-4-5 directions: in the grid frame this is exactly [55, 205] squared.
+    snapped = ((11.0, 77.0), (131.0, 167.0), (41.0, 287.0), (-79.0, 197.0))
+    assert len(_lot_ids(snapped)) == len(_lot_ids(_square(55.0, 205.0))) == 100
+
+
+def test_drawing_direction_does_not_change_the_lots():
+    # The cut x + z = 62 passes exactly through the corner (39, 23) of lot_1_0_0_1.
+    outline = ((-130.0, 130.0), (-68.0, 130.0), (130.0, -68.0), (130.0, -130.0), (-130.0, -130.0))
+    forward = _lot_ids(outline)
+    assert forward == _lot_ids(tuple(reversed(outline)))
+    assert "lot_1_0_0_1" not in forward
+
+
+@pytest.mark.parametrize("degrees", [0, 30])
+def test_an_outline_whose_long_sides_lie_on_lot_edges_keeps_none(degrees):
+    assert (
+        _lot_ids(rotate(((3.0, -100.0), (13.0, -100.0), (13.0, 100.0), (3.0, 100.0)), degrees))
+        == set()
+    )
+
+
+def test_touching_means_within_a_billionth_of_the_outline_size():
+    # The outline reaches 13, so the tolerance is 1.3e-8.
+    _, lots = place_lots(_square(3.0 - 1e-6, 13.0 + 1e-6), 0.0, P)
+    assert _ids(lots) == ["lot_0_0_0_0"]
+    assert place_lots(_square(3.0 - 1e-10, 13.0 + 1e-10), 0.0, P) == ((), ())
 
 
 def _random_outline(rng):

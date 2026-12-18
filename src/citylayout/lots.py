@@ -3,6 +3,8 @@
 import math
 from bisect import bisect_right
 
+from citylayout.geometry import tolerance
+
 
 def _x_range_in_band(a, b, z0, z1):
     """The x-range of edge ab's part inside the band z0 <= z <= z1, or None."""
@@ -25,11 +27,13 @@ def place_lots(outline, angle, params):
     """Blocks holding at least one lot, and (lot id, corners) for every lot fully inside.
 
     The grid is turned by `angle` degrees, with street center lines through the origin. Corners
-    are counter-clockwise in world space. A lot touching the outline counts as outside.
+    are counter-clockwise in world space. A lot the outline comes within `tolerance` of counts
+    as outside, so touching never depends on rounding.
     """
     c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     local = [(x * c + z * s, -x * s + z * c) for x, z in outline]
     edges = list(zip(local, local[1:] + local[:1], strict=True))
+    eps = tolerance(outline)
     n = params.lots_per_side
     pitch = params.block_size + params.street_width
     size = params.block_size / n
@@ -50,8 +54,8 @@ def place_lots(outline, angle, params):
         for b in range(n):
             z0 = j * pitch + half + b * size
             z1 = z0 + size
-            # Step 1: x-ranges where an outline edge passes through this row. A lot there is cut.
-            blocked = [r for edge in edges if (r := _x_range_in_band(*edge, z0, z1))]
+            # Step 1: x-ranges where an edge comes within eps of this row. A lot there is cut.
+            blocked = [r for edge in edges if (r := _x_range_in_band(*edge, z0 - eps, z1 + eps))]
             # Step 2: an uncut lot is wholly inside or outside; its center decides (even-odd).
             mid = (z0 + z1) / 2
             crossings = sorted(
@@ -63,7 +67,7 @@ def place_lots(outline, angle, params):
                 for a in range(n):
                     x0 = i * pitch + half + a * size
                     x1 = x0 + size
-                    if any(lo <= x1 and hi >= x0 for lo, hi in blocked):
+                    if any(lo <= x1 + eps and hi >= x0 - eps for lo, hi in blocked):
                         continue
                     if (len(crossings) - bisect_right(crossings, (x0 + x1) / 2)) % 2 == 0:
                         continue

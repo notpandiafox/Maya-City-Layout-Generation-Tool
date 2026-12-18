@@ -74,6 +74,11 @@ def has_self_crossing(poly):
     return False
 
 
+def tolerance(points):
+    """How close counts as touching: 1e-9 of the largest coordinate, far above float noise."""
+    return 1e-9 * max(abs(v) for point in points for v in point)
+
+
 def parse_outline(outline):
     """Validate an outline and return it as a tuple of float points, closing point dropped."""
     points = []

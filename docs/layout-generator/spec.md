@@ -45,8 +45,11 @@ reference its tests compare against.
 ### Lots
 1. Lay the grid frame over the outline. The pitch is `block_size + street_width`.
 2. Split every block into lots.
-3. Keep a lot only if all four corners are inside the outline and no outline
-   edge crosses it.
+3. Keep a lot only if all four corners are inside the outline and the outline
+   stays more than a tolerance away from it: `1e-9 ×` the outline's largest
+   coordinate. A lot the outline touches counts as outside. The tolerance makes
+   "touching" independent of rounding, so turning the outline, drawing it the
+   other way round, or the C++ node's own rounding can't change which lots exist.
 
 ### Influence
 For a lot centered at `p`:
