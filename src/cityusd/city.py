@@ -1,5 +1,7 @@
 """Writing the city: everything from Maya, or only the generated layers on a regenerate."""
 
+from pathlib import Path
+
 from citylayout.model import Params
 from cityusd.layout import layout_layer
 from cityusd.lost import check_lots, on_lots
@@ -40,9 +42,10 @@ def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1
 def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
     """Write only the generated layers, never placements.usda: what a regenerate does. The
     placements, read back with read_placements(), say which frames it needs and which boxes
-    to hide. Raises LostLot, writing nothing, if any would lose its lots."""
-    layout_usda = _layout(layout, params, placements, meters_per_unit, hidden)  # checks first
-    _write(
-        folder,
-        {"streets.usda": streets_layer(layout, meters_per_unit), "layout.usda": layout_usda},
-    )
+    to hide. Writes city.usda too, if it's missing. Raises LostLot, writing nothing, if any
+    would lose its lots."""
+    layers = {"layout.usda": _layout(layout, params, placements, meters_per_unit, hidden)}
+    layers["streets.usda"] = streets_layer(layout, meters_per_unit)
+    if not (Path(folder) / ROOT).exists():
+        layers[ROOT] = root_layer(meters_per_unit)
+    _write(folder, layers)

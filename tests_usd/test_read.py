@@ -89,3 +89,21 @@ def test_locked_and_free_placements_never_lose_a_lot(tmp_path):
     locked = _placement(name="locked", locked=True)
     write_city(tmp_path, _without(LAYOUT, LOT), PARAMS, (locked, PLACEMENTS[3]))
     _same(read_placements(tmp_path), (locked, PLACEMENTS[3]))
+
+
+def test_placements_read_back_without_city_usda(tmp_path):
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
+    (tmp_path / "city.usda").unlink()
+    _same(read_placements(tmp_path), PLACEMENTS)
+
+
+def test_a_regenerate_writes_city_usda_only_when_missing(tmp_path):
+    write_city(tmp_path, LAYOUT, PARAMS)
+    root = tmp_path / "city.usda"
+    written = root.read_bytes()
+    root.write_bytes(written + b"\n")
+    write_layout(tmp_path, LAYOUT, PARAMS)
+    assert root.read_bytes() == written + b"\n"
+    root.unlink()
+    write_layout(tmp_path, LAYOUT, PARAMS)
+    assert root.read_bytes() == written

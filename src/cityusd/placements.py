@@ -9,7 +9,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
 from cityusd.layout import frame_center, frame_name
 from cityusd.model import Placement
-from cityusd.stage import ROOT, city_layer, prim_names
+from cityusd.stage import city_layer, prim_names
 
 DOUBLE = UsdGeom.XformOp.PrecisionDouble
 
@@ -84,8 +84,10 @@ def read_placements(folder):
     """The placements in `folder`, as the records they were written from. Placements on lots
     are put back in world space through the layout.usda they were written with."""
     folder = Path(folder)
-    stage = Usd.Stage.Open(str(folder / ROOT))
     layer = Sdf.Layer.FindOrOpen(str(folder / "placements.usda"))  # where the asset paths are
+    root = Sdf.Layer.CreateAnonymous()  # not city.usda: a regenerate works without it
+    root.subLayerPaths = [layer.identifier, str(folder / "layout.usda")]
+    stage = Usd.Stage.Open(root)
     angle = stage.GetPrimAtPath("/City").GetCustomData()["city"]["gridAngle"]
     world = UsdGeom.XformCache()
     prims = list(stage.GetPrimAtPath("/City/Placements").GetChildren())
