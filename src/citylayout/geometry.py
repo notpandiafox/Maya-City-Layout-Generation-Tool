@@ -93,3 +93,49 @@ def parse_outline(outline):
     if signed_area(poly) == 0:
         raise LayoutError("outline has no area")
     return poly
+
+
+def _cross(o, a, b):
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def convex_hull(points):
+    """Monotone chain hull, counter-clockwise from the lowest-left point, no collinear points."""
+    pts = sorted(set(points))
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return tuple(lower[:-1] + upper[:-1])
+
+
+def enclosing_rectangles(poly):
+    """(area, angle) of the rectangle around the outline lined up with each hull side.
+
+    The angle is in degrees, in [0, 90).
+    """
+    hull = convex_hull(poly)
+    rectangles = []
+    for (x0, z0), (x1, z1) in zip(hull, hull[1:] + hull[:1], strict=True):
+        length = math.hypot(x1 - x0, z1 - z0)
+        ux, uz = (x1 - x0) / length, (z1 - z0) / length
+        along = [x * ux + z * uz for x, z in hull]
+        across = [z * ux - x * uz for x, z in hull]
+        area = (max(along) - min(along)) * (max(across) - min(across))
+        angle = math.degrees(math.atan2(uz, ux)) % 90
+        if 90 - angle < 1e-9:  # 89.999999999 is 0 turned by float noise
+            angle = 0.0
+        rectangles.append((area, angle))
+    return tuple(rectangles)
+
+
+def grid_angle(poly):
+    """The smallest enclosing rectangle's angle. On a tie, the smallest angle wins."""
+    rectangles = enclosing_rectangles(poly)
+    smallest = min(area for area, _ in rectangles)
+    return min(angle for area, angle in rectangles if area <= smallest * (1 + 1e-9))
