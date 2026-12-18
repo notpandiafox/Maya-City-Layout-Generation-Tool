@@ -1,5 +1,9 @@
 """How strongly each lot is pulled toward the city center: falloff and the painted map."""
 
+import math
+
+from citylayout.geometry import area_centroid
+
 
 def _lerp(a, b, t):
     return a + (b - a) * t
@@ -19,3 +23,21 @@ def sample_map(painted_map, point):
     top = _lerp(rows[r0][c0], rows[r0][c1], u - c0)
     bottom = _lerp(rows[r1][c0], rows[r1][c1], u - c0)
     return _lerp(top, bottom, v - r0)
+
+
+def falloff(distance, radius):
+    """1 at a center, 0 at the radius and beyond: 1 - smoothstep(distance / radius)."""
+    t = min(distance / radius, 1.0)
+    return 1.0 - t * t * (3.0 - 2.0 * t)
+
+
+def centers_or_centroid(centers, outline):
+    """The centers, or the outline's area centroid when there are none."""
+    return tuple(centers) if centers else (area_centroid(outline),)
+
+
+def influence(point, centers, radius, painted_map=None):
+    """Falloff from the nearest center plus the painted map, clamped to [0, 1]."""
+    nearest = min(math.dist(point, center) for center in centers)
+    painted = 0.0 if painted_map is None else sample_map(painted_map, point)
+    return min(max(falloff(nearest, radius) + painted, 0.0), 1.0)
