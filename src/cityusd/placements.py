@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
-from cityusd.layout import lot_center
+from cityusd.layout import frame_center, frame_name
 from cityusd.stage import city_layer, prim_names
 
 DOUBLE = UsdGeom.XformOp.PrecisionDouble
@@ -28,15 +28,14 @@ def _conversion(asset, meters_per_unit):
 
 
 def _on_frame(placement, layout):
-    """The placement's world translate and turn, as seen from its lot frame."""
-    (lot_id,) = placement.lot_ids
-    (lot,) = [lot for lot in layout.lots if lot.id == lot_id]
-    cx, cz = lot_center(lot)
+    """The placement's frame, and its world translate and turn as seen from that frame."""
+    cx, cz = frame_center(layout, placement.lot_ids)
     dx, dz = placement.translate[0] - cx, placement.translate[2] - cz
     a = math.radians(layout.angle)  # the frame turns by -angle, so undo it with +angle
     local = (dx * math.cos(a) + dz * math.sin(a), placement.translate[1],
              -dx * math.sin(a) + dz * math.cos(a))  # fmt: skip
-    return f"/City/Lots/{lot_id}", local, placement.rotate_y + layout.angle
+    frame = f"/City/Lots/{frame_name(placement.lot_ids)}"
+    return frame, local, placement.rotate_y + layout.angle
 
 
 def placements_layer(placements, layout, folder, meters_per_unit=1.0):

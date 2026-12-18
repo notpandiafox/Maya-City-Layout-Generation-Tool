@@ -20,8 +20,39 @@ def lot_center(lot):
     return ((x0 + x1 + x2 + x3) / 4, (z0 + z1 + z2 + z3) / 4)
 
 
-def layout_layer(layout, params, meters_per_unit=1.0, hidden=()):
-    """layout.usda in memory. `hidden` lot ids get their boxes listed as invisible."""
+def frame_name(lot_ids):
+    """One lot's frame is named after it; several lots' after the first and last, sorted, so a
+    placement record alone gives the name (USD spec rule 3)."""
+    return lot_ids[0] if len(lot_ids) == 1 else f"{min(lot_ids)}__{max(lot_ids)}"
+
+
+def frame_center(layout, lot_ids):
+    """One lot's center, or the center of the rectangle several lots fill on the grid."""
+    by_id = {lot.id: lot for lot in layout.lots}
+    lots = [by_id[lot_id] for lot_id in lot_ids]
+    if len(lots) == 1:
+        return lot_center(lots[0])
+    a = math.radians(layout.angle)  # into the grid's own directions, where lots are squares
+    c, s = math.cos(a), math.sin(a)
+    corners = [corner for lot in lots for corner in lot.corners]
+    along = [x * c + z * s for x, z in corners]
+    across = [z * c - x * s for x, z in corners]
+    u, v = (min(along) + max(along)) / 2, (min(across) + max(across)) / 2
+    return (u * c - v * s, u * s + v * c)
+
+
+def _frame(stage, name, center, angle):
+    frame = UsdGeom.Xform.Define(stage, f"/City/Lots/{name}")
+    Usd.ModelAPI(frame).SetKind(Kind.Tokens.group)  # placements hang under it
+    frame.AddTranslateOp().Set(Gf.Vec3d(center[0], 0, center[1]))
+    # The generator's angle turns +X toward +Z; USD's rotateY turns it the other way.
+    # Double, not float: placements under the frame are stored as offsets from it.
+    frame.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble).Set(-angle)
+
+
+def layout_layer(layout, params, meters_per_unit=1.0, hidden=(), rectangles=()):
+    """layout.usda in memory. `hidden` lot ids get their boxes listed as invisible, and each
+    tuple of lot ids in `rectangles` gets a frame for one building across them."""
     layer = city_layer("layout.usda", meters_per_unit)
     stage = Usd.Stage.Open(layer)
     city = stage.GetPrimAtPath("/City")
@@ -31,13 +62,9 @@ def layout_layer(layout, params, meters_per_unit=1.0, hidden=()):
     lots = UsdGeom.Xform.Define(stage, "/City/Lots")
     Usd.ModelAPI(lots).SetKind(Kind.Tokens.group)
     for lot in layout.lots:
-        frame = UsdGeom.Xform.Define(stage, f"/City/Lots/{lot.id}")
-        Usd.ModelAPI(frame).SetKind(Kind.Tokens.group)
-        cx, cz = lot_center(lot)
-        frame.AddTranslateOp().Set(Gf.Vec3d(cx, 0, cz))
-        # The generator's angle turns +X toward +Z; USD's rotateY turns it the other way.
-        # Double, not float: placements under the frame are stored as offsets from it.
-        frame.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble).Set(-layout.angle)
+        _frame(stage, lot.id, lot_center(lot), layout.angle)
+    for name, lot_ids in sorted({frame_name(ids): ids for ids in rectangles}.items()):
+        _frame(stage, name, frame_center(layout, lot_ids), layout.angle)
 
     boxes = UsdGeom.PointInstancer.Define(stage, "/City/Layout/Boxes")
     cube = UsdGeom.Cube.Define(stage, "/City/Layout/Boxes/Prototypes/Box")

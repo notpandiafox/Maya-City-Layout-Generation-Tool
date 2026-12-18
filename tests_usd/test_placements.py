@@ -1,4 +1,4 @@
-"""U4: placements.usda, written from Placement records (USD spec rules 8-13)."""
+"""U4-U5: placements.usda, written from Placement records (USD spec rules 3, 8-13)."""
 
 import dataclasses
 import os
@@ -179,3 +179,84 @@ def test_the_placements_file_is_the_same_bytes_every_time(tmp_path):
     assert (tmp_path / "a" / "placements.usda").read_bytes() == (
         tmp_path / "b" / "placements.usda"
     ).read_bytes()
+
+
+# U5: one building across several lots of a block hangs under a frame for their rectangle.
+BLOCK = ("lot_1_1_0_0", "lot_1_1_1_0", "lot_1_1_0_1", "lot_1_1_1_1")  # the whole block, 2 x 2
+
+
+def _mean(layout, lot_ids):
+    centers = [_center(layout, lot_id) for lot_id in lot_ids]
+    return (sum(x for x, _ in centers) / len(centers), sum(z for _, z in centers) / len(centers))
+
+
+def _spanning(lot_ids, nudge=(1.0, 2.0), **changes):
+    x, z = _mean(LAYOUT, lot_ids)
+    record = _placement(lot_ids=lot_ids, translate=(x + nudge[0], 0.0, z + nudge[1]))
+    return dataclasses.replace(record, **changes)
+
+
+def _frame_position(stage, path):
+    return tuple(_world(stage, path).ExtractTranslation())
+
+
+def test_the_block_is_whole_in_both_layouts():
+    bigger = generate(OUTLINE, ((0.0, 0.0),), BIGGER)
+    for lot_id in BLOCK:
+        _lot(LAYOUT, lot_id), _lot(bigger, lot_id)
+
+
+def test_a_building_on_two_lots_hangs_centered_between_them(tmp_path):
+    pair = ("lot_1_1_1_0", "lot_1_1_0_0")  # in any order: the frame is named sorted
+    placement = _spanning(pair)
+    write_city(tmp_path, LAYOUT, PARAMS, (placement,))
+    stage = _open(tmp_path)
+    frame = "/City/Lots/lot_1_1_0_0__lot_1_1_1_0"
+    x, z = _mean(LAYOUT, pair)
+    assert _frame_position(stage, frame) == pytest.approx((x, 0.0, z))
+    _assert_same(_world(stage, f"{frame}/tower"), _expected(placement))
+
+
+@pytest.mark.parametrize(
+    "lot_ids",
+    [
+        ("lot_1_1_0_0", "lot_1_1_1_1"),  # diagonal: the rectangle takes in the other two
+        ("lot_1_1_0_0", "lot_1_1_1_0", "lot_1_1_0_1"),  # an L: the center is the block's
+    ],
+)
+def test_the_frame_sits_at_the_center_of_the_lots_rectangle(tmp_path, lot_ids):
+    write_city(tmp_path, LAYOUT, PARAMS, (_spanning(lot_ids),))
+    stage = _open(tmp_path)
+    first, last = min(lot_ids), max(lot_ids)
+    x, z = _mean(LAYOUT, BLOCK)
+    assert _frame_position(stage, f"/City/Lots/{first}__{last}") == pytest.approx((x, 0.0, z))
+
+
+def test_a_building_on_several_lots_follows_them_when_the_layout_changes(tmp_path):
+    pair = ("lot_1_1_0_0", "lot_1_1_1_0")
+    placement = _spanning(pair)
+    write_city(tmp_path, LAYOUT, PARAMS, (placement,))
+    before = (tmp_path / "placements.usda").read_bytes()
+    bigger = generate(OUTLINE, ((0.0, 0.0),), BIGGER)
+    write_layout(tmp_path, bigger, BIGGER, (placement,))
+    assert (tmp_path / "placements.usda").read_bytes() == before
+    (x0, z0), (x1, z1) = _mean(LAYOUT, pair), _mean(bigger, pair)
+    x, _, z = placement.translate
+    moved = dataclasses.replace(placement, translate=(x + x1 - x0, 0.0, z + z1 - z0))
+    stage = _open(tmp_path)
+    _assert_same(_world(stage, "/City/Lots/lot_1_1_0_0__lot_1_1_1_0/tower"), _expected(moved))
+
+
+def test_rectangle_frames_exist_only_for_unlocked_buildings_and_once_each(tmp_path):
+    pair = ("lot_1_1_0_0", "lot_1_1_1_0")
+    placements = (
+        _spanning(pair),
+        _spanning(tuple(reversed(pair)), name="second"),
+        _spanning(("lot_1_1_0_1", "lot_1_1_1_1"), name="locked", locked=True),
+    )
+    write_city(tmp_path, LAYOUT, PARAMS, placements)
+    stage = _open(tmp_path)
+    rectangles = [p.GetName() for p in stage.GetPrimAtPath("/City/Lots").GetChildren()]
+    assert [name for name in rectangles if "__" in name] == ["lot_1_1_0_0__lot_1_1_1_0"]
+    frame = stage.GetPrimAtPath("/City/Lots/lot_1_1_0_0__lot_1_1_1_0")
+    assert [p.GetName() for p in frame.GetChildren()] == ["tower", "second"]
