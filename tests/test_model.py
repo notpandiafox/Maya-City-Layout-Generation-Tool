@@ -14,9 +14,11 @@ from citylayout.model import check_map, check_params, parse_point
 SRC = Path(__file__).resolve().parent.parent / "src"
 
 
-def test_importing_citylayout_imports_no_maya_module():
+@pytest.mark.parametrize("package", ["citylayout", "citymaya"])
+def test_importing_the_package_imports_no_maya_module(package):
+    # citymaya's Maya-only modules (node, scene, ...) are imported on their own, never by it.
     code = (
-        "import sys, citylayout; "
+        f"import sys, {package}; "
         "bad = [m for m in sys.modules if m == 'maya' or m.startswith('maya.')]; "
         "sys.exit(f'maya modules imported: {bad}' if bad else 0)"
     )

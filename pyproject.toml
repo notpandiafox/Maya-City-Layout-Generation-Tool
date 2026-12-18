@@ -18,7 +18,9 @@ pythonpath = ["src"]
 
 [tool.coverage.run]
 branch = true
-source = ["citylayout"]
+source = ["citylayout", "citymaya"]
+# Maya-only code. CI can't import it; tools/maya_tests.py measures exactly these files in mayapy.
+omit = ["plug-ins/cityLayoutPlugin.py", "src/citymaya/node.py"]
 
 [tool.coverage.report]
 fail_under = 100

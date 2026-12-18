@@ -23,8 +23,8 @@ plan's task list, one task per commit, and stops for the user after each task.
 
 Every task is test-first: write the tests, run them and show they fail for the right reason,
 then write the code until they pass. After every change, run all four commands below. A task
-isn't done while any of them fails, or while CI on GitHub is red. The current task list is
-`docs/layout-generator/plan.md` §6.
+isn't done while any of them fails, or while CI on GitHub is red. Once a task touches Maya code,
+the `mayapy` tests below must pass too. The current task list is `docs/maya-tool/plan.md` §4.
 
 ```bash
 # once: dev tools in a venv (pinned in requirements-dev.txt)
@@ -36,6 +36,13 @@ python -m venv .venv
 .venv/Scripts/python -m coverage report        # fails below 100% lines + branches
 .venv/Scripts/python -m ruff check .
 .venv/Scripts/python -m ruff format --check .
+
+# once: the same test tools for Maya's Python, into out/mayadeps (Maya's install is never changed)
+"C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" -m pip install --target out/mayadeps -r requirements-dev.txt
+
+# Maya code: tests_maya/ in mayapy, failing below 100% of the Maya-only files (by hand; GitHub
+# has no Maya). Those files are listed once, as the coverage `omit` in pyproject.toml.
+"C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" tools/maya_tests.py
 
 # speed: a 500-lot city under 50 ms, in Maya's Python (by hand; GitHub has no Maya)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_generate.py
