@@ -76,6 +76,8 @@ def check_params(params):
     for name in ("min_density", "height_jitter"):
         if not 0 <= getattr(params, name) <= 1:
             bad(name, "between 0 and 1")
+    if not isinstance(params.seed, int):  # 0 and 0.0 would hash to different cities
+        bad("seed", "a whole number")
 
 
 def check_map(painted_map):

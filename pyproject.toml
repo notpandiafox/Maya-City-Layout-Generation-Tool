@@ -30,3 +30,7 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclass: safe as a default argument (the spec's generate() signature uses it).
+extend-immutable-calls = ["citylayout.model.Params"]

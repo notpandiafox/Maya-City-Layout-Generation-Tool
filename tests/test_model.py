@@ -98,6 +98,7 @@ def test_check_params_accepts_edge_values(changes):
         ({"min_density": 1.01}, "min_density"),
         ({"height_jitter": -0.01}, "height_jitter"),
         ({"height_jitter": 1.01}, "height_jitter"),
+        ({"seed": 1.5}, "seed"),
     ],
 )
 def test_check_params_rejects_each_bad_value_by_name(changes, name):
