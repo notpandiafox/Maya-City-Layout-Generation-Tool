@@ -1,0 +1,181 @@
+"""U4: placements.usda, written from Placement records (USD spec rules 8-13)."""
+
+import dataclasses
+import os
+from pathlib import Path
+
+import pytest
+from pxr import Gf, Sdf, Usd, UsdGeom
+
+from citylayout import Params, generate
+from cityusd import Placement, write_city, write_layout
+from cityusd.stage import ROOT
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+CM_ZUP = ASSETS / "tower_cm_zup.usda"
+M_YUP = ASSETS / "tower_m_yup.usda"
+OUTLINE = [(-120.0, -90.0), (130.0, -80.0), (110.0, 100.0), (-100.0, 95.0)]
+PARAMS = Params()
+LAYOUT = generate(OUTLINE, ((0.0, 0.0),), PARAMS)
+BIGGER = Params(block_size=24.0)
+LOT = "lot_1_1_0_0"  # a lot in both layouts
+
+
+def _lot(layout, lot_id):
+    (lot,) = [lot for lot in layout.lots if lot.id == lot_id]
+    return lot
+
+
+def _center(layout, lot_id):
+    corners = _lot(layout, lot_id).corners
+    return (sum(x for x, _ in corners) / 4, sum(z for _, z in corners) / 4)
+
+
+def _placement(**changes):
+    cx, cz = _center(LAYOUT, LOT)
+    nudged = Placement(
+        name="tower", asset=str(M_YUP), translate=(cx + 1.0, 0.0, cz + 2.0),
+        rotate_y=-LAYOUT.angle + 5.0, lot_ids=(LOT,), locked=False, source="tower1",
+    )  # fmt: skip
+    return dataclasses.replace(nudged, **changes)
+
+
+def _open(folder):
+    stage = Usd.Stage.Open(str(folder / ROOT))
+    assert stage.GetCompositionErrors() == []
+    return stage
+
+
+def _world(stage, path):
+    return UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath(path))
+
+
+def _expected(placement):
+    """Turn about Y, then move: what a record's translate and rotate_y mean."""
+    turn = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 1, 0), placement.rotate_y))
+    return turn * Gf.Matrix4d().SetTranslate(Gf.Vec3d(*placement.translate))
+
+
+def _assert_same(actual, expected):
+    for row in range(4):
+        assert tuple(actual.GetRow(row)) == pytest.approx(tuple(expected.GetRow(row)), abs=1e-9)
+
+
+def _reference(folder, path):
+    layer = Sdf.Layer.FindOrOpen(str(folder / "placements.usda"))  # kept: specs die with it
+    (reference,) = layer.GetPrimAtPath(path).referenceList.prependedItems
+    return reference.assetPath
+
+
+def _bound(stage, path):
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
+    return cache.ComputeWorldBound(stage.GetPrimAtPath(path)).ComputeAlignedRange()
+
+
+def test_the_layouts_share_the_lot_and_it_moves():
+    assert _center(generate(OUTLINE, ((0.0, 0.0),), BIGGER), LOT) != _center(LAYOUT, LOT)
+
+
+def test_an_unlocked_placement_hangs_under_its_lot_frame(tmp_path):
+    placement = _placement()
+    write_city(tmp_path, LAYOUT, PARAMS, (placement,))
+    stage = _open(tmp_path)
+    _assert_same(_world(stage, f"/City/Lots/{LOT}/tower"), _expected(placement))
+
+
+def test_locked_and_free_placements_sit_under_placements_in_world_space(tmp_path):
+    locked = _placement(name="locked", locked=True)
+    free = _placement(name="free", lot_ids=(), translate=(500.0, 0.0, -300.0))
+    write_city(tmp_path, LAYOUT, PARAMS, (locked, free))
+    stage = _open(tmp_path)
+    for placement in (locked, free):
+        _assert_same(_world(stage, f"/City/Placements/{placement.name}"), _expected(placement))
+
+
+def test_regenerating_moves_unlocked_placements_and_never_touches_the_file(tmp_path):
+    unlocked, locked = _placement(), _placement(name="locked", locked=True)
+    write_city(tmp_path, LAYOUT, PARAMS, (unlocked, locked))
+    before = (tmp_path / "placements.usda").read_bytes()
+    bigger = generate(OUTLINE, ((0.0, 0.0),), BIGGER)
+    write_layout(tmp_path, bigger, BIGGER)
+    assert (tmp_path / "placements.usda").read_bytes() == before
+    stage = _open(tmp_path)
+    (x0, z0), (x1, z1) = _center(LAYOUT, LOT), _center(bigger, LOT)
+    moved = (unlocked.translate[0] + x1 - x0, 0.0, unlocked.translate[2] + z1 - z0)
+    assert bigger.angle == LAYOUT.angle  # the same outline gives the same grid
+    _assert_same(
+        _world(stage, f"/City/Lots/{LOT}/tower"),
+        _expected(dataclasses.replace(unlocked, translate=moved)),
+    )
+    _assert_same(_world(stage, "/City/Placements/locked"), _expected(locked))
+
+
+@pytest.mark.parametrize(
+    ("asset", "meters_per_unit", "size"),
+    [
+        (M_YUP, 1.0, (10, 30, 20)),
+        (CM_ZUP, 1.0, (10, 30, 20)),
+        (M_YUP, 0.01, (1000, 3000, 2000)),
+        (CM_ZUP, 0.01, (1000, 3000, 2000)),
+    ],
+)
+def test_an_asset_comes_in_at_its_true_size_standing_up(tmp_path, asset, meters_per_unit, size):
+    placement = _placement(asset=str(asset), locked=True, translate=(4.0, 0.0, 6.0), rotate_y=0.0)
+    write_city(tmp_path, LAYOUT, PARAMS, (placement,), meters_per_unit)
+    stage = _open(tmp_path)
+    bound = _bound(stage, "/City/Placements/tower")
+    assert tuple(bound.GetSize()) == pytest.approx(size)
+    assert tuple(bound.GetMin()) == pytest.approx((4 - size[0] / 2, 0, 6 - size[2] / 2))
+
+
+def test_a_placement_references_its_asset_relative_to_the_file_and_is_instanceable(tmp_path):
+    write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(locked=True),))
+    stage = _open(tmp_path / "usd")
+    prim = stage.GetPrimAtPath("/City/Placements/tower")
+    assert prim.IsInstance()
+    assert (
+        _reference(tmp_path / "usd", "/City/Placements/tower")
+        == "./" + Path(os.path.relpath(M_YUP, tmp_path / "usd")).as_posix()
+    )
+
+
+def test_an_asset_on_another_drive_is_referenced_by_its_full_path(tmp_path, monkeypatch):
+    def other_drive(path, start):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(os.path, "relpath", other_drive)
+    write_city(tmp_path, LAYOUT, PARAMS, (_placement(locked=True),))
+    assert _reference(tmp_path, "/City/Placements/tower") == M_YUP.as_posix()
+    _open(tmp_path)
+
+
+def test_a_placement_records_its_lots_lock_and_source(tmp_path):
+    write_city(
+        tmp_path, LAYOUT, PARAMS, (_placement(), _placement(name="free", lot_ids=(), locked=True))
+    )
+    stage = _open(tmp_path)
+    tower = stage.GetPrimAtPath(f"/City/Lots/{LOT}/tower")
+    assert list(tower.GetAttribute("city:lotIds").Get()) == [LOT]
+    assert tower.GetAttribute("city:locked").Get() is False
+    assert tower.GetAttribute("city:source").Get() == "tower1"
+    free = stage.GetPrimAtPath("/City/Placements/free")
+    assert list(free.GetAttribute("city:lotIds").Get()) == []
+    assert free.GetAttribute("city:locked").Get() is True
+
+
+def test_placement_names_are_made_valid_and_unique(tmp_path):
+    names = ("my tower", "my tower", "1st")
+    placements = tuple(_placement(name=name, locked=True) for name in names)
+    write_city(tmp_path, LAYOUT, PARAMS, placements)
+    stage = _open(tmp_path)
+    children = stage.GetPrimAtPath("/City/Placements").GetChildren()
+    assert [prim.GetName() for prim in children] == ["my_tower", "my_tower_1", "_st"]
+
+
+def test_the_placements_file_is_the_same_bytes_every_time(tmp_path):
+    placements = (_placement(), _placement(name="locked", locked=True))
+    for folder in ("a", "b"):
+        write_city(tmp_path / folder, LAYOUT, PARAMS, placements)
+    assert (tmp_path / "a" / "placements.usda").read_bytes() == (
+        tmp_path / "b" / "placements.usda"
+    ).read_bytes()

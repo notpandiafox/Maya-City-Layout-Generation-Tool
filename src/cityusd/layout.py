@@ -15,6 +15,11 @@ def box_id(lot_id):
     return value - (1 << 64) if value >= 1 << 63 else value
 
 
+def lot_center(lot):
+    (x0, z0), (x1, z1), (x2, z2), (x3, z3) = lot.corners
+    return ((x0 + x1 + x2 + x3) / 4, (z0 + z1 + z2 + z3) / 4)
+
+
 def layout_layer(layout, params, meters_per_unit=1.0, hidden=()):
     """layout.usda in memory. `hidden` lot ids get their boxes listed as invisible."""
     layer = city_layer("layout.usda", meters_per_unit)
@@ -28,11 +33,11 @@ def layout_layer(layout, params, meters_per_unit=1.0, hidden=()):
     for lot in layout.lots:
         frame = UsdGeom.Xform.Define(stage, f"/City/Lots/{lot.id}")
         Usd.ModelAPI(frame).SetKind(Kind.Tokens.group)
-        cx = sum(x for x, _ in lot.corners) / 4
-        cz = sum(z for _, z in lot.corners) / 4
+        cx, cz = lot_center(lot)
         frame.AddTranslateOp().Set(Gf.Vec3d(cx, 0, cz))
         # The generator's angle turns +X toward +Z; USD's rotateY turns it the other way.
-        frame.AddRotateYOp().Set(-layout.angle)
+        # Double, not float: placements under the frame are stored as offsets from it.
+        frame.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble).Set(-layout.angle)
 
     boxes = UsdGeom.PointInstancer.Define(stage, "/City/Layout/Boxes")
     cube = UsdGeom.Cube.Define(stage, "/City/Layout/Boxes/Prototypes/Box")

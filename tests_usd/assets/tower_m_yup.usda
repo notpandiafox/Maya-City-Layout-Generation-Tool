@@ -1,0 +1,20 @@
+#usda 1.0
+(
+    defaultPrim = "Tower"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+# 10 m wide (x), 30 m tall (y), 20 m deep (z), standing on y = 0, in meters.
+def Xform "Tower" (
+    kind = "component"
+)
+{
+    def Cube "Body"
+    {
+        double size = 1
+        double3 xformOp:translate = (0, 15, 0)
+        float3 xformOp:scale = (10, 30, 20)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}
