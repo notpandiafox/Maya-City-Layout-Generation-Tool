@@ -51,6 +51,8 @@ python -m venv .venv
 
 # speed: a 500-lot city under 50 ms, in Maya's Python (by hand; GitHub has no Maya)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_generate.py
+# and one live update of it in Maya (generate plus redraw) under 100 ms
+"C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
 
 # Maya driver: check things in the real Maya yourself (see .claude/skills/maya/SKILL.md)
 .venv/Scripts/python tools/maya_driver/start.py          # opens Maya with the port

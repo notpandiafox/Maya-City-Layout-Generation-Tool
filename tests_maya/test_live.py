@@ -1,0 +1,121 @@
+"""M4: live update. Each kind of edit redraws the city with no call to the tool.
+
+Maya runs live.tick on a timer, also during a drag (checked in the GUI with a real mouse drag).
+Without a GUI Maya runs no timers, so these tests call tick() where the timer would.
+"""
+
+import pytest
+from drawn import assert_drawn, grid_angle, layout
+from maya import cmds
+
+from citylayout import Params
+from citymaya import draw, live, scene
+
+
+@pytest.fixture(params=["m", "cm"])
+def city(request):
+    cmds.currentUnit(linear=request.param)
+    curve = cmds.circle(normal=(0, 1, 0), radius=150, sections=16, constructionHistory=False)[0]
+    city, _ = scene.create_city(curve)
+    live.tick()
+    return city
+
+
+@pytest.fixture
+def warnings(monkeypatch):
+    shown = []
+    monkeypatch.setattr(cmds, "warning", shown.append)
+    return shown
+
+
+def _center(city):
+    return cmds.listConnections(f"{city}.centers", destination=False)[0]
+
+
+def test_dragging_a_center_redraws_the_city_at_every_step(city):
+    for x in (20, 45, 70):
+        cmds.move(x, 0, -x / 2, _center(city), absolute=True)
+        live.tick()
+        assert_drawn(city, layout(city))
+    assert scene.centers(city)[0] == pytest.approx((70.0, -35.0))
+
+
+def test_editing_the_curve_redraws_the_city(city):
+    for step in (1, 2):
+        cv = f"{cmds.listConnections(f'{city}.outline', destination=False)[0]}.cv[{step}]"
+        x, _, z = cmds.pointPosition(cv, world=True)
+        cmds.move(1.4 * x, 0, 1.4 * z, cv, absolute=True, worldSpace=True)
+        live.tick()
+        assert_drawn(city, layout(city))
+
+
+def test_changing_a_setting_redraws_the_city(city):
+    cmds.setAttr(f"{city}.seed", 9)
+    live.tick()
+    assert_drawn(city, layout(city, Params(seed=9)))
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    live.tick()
+    assert_drawn(city, layout(city, Params(seed=9, block_size=30.0)))
+
+
+def test_a_tick_with_nothing_changed_draws_nothing(city, monkeypatch):
+    calls = []
+    monkeypatch.setattr(scene, "redraw", calls.append)
+    live.tick()
+    assert calls == []
+
+
+def test_bad_input_warns_once_keeps_the_city_and_recovers(city, warnings):
+    good = layout(city)
+    cmds.setAttr(f"{city}.block_size", -5.0)
+    live.tick()
+    cmds.move(30, 0, 0, _center(city), absolute=True)  # the input stays bad: no second warning
+    live.tick()
+    assert len(warnings) == 1 and "block_size" in warnings[0]
+    assert_drawn(city, good)
+    cmds.setAttr(f"{city}.block_size", 20.0)
+    live.tick()
+    assert_drawn(city, layout(city))
+    cmds.setAttr(f"{city}.block_size", -5.0)  # bad again after a good city: warns again
+    live.tick()
+    assert len(warnings) == 2
+
+
+def test_undoing_refit_grid_redraws_the_old_grid(city):
+    cv = f"{cmds.listConnections(f'{city}.outline', destination=False)[0]}.cv[2]"
+    x, _, z = cmds.pointPosition(cv, world=True)
+    cmds.move(1.3 * x, 0, 1.3 * z, cv, absolute=True, worldSpace=True)
+    live.tick()
+    before = grid_angle(city)
+    scene.refit_grid(city)
+    live.tick()
+    cmds.undo()
+    live.tick()
+    assert grid_angle(city) == before
+    assert_drawn(city, layout(city))
+
+
+def test_a_reopened_city_still_updates(city, tmp_path):
+    path = str(tmp_path / "city.ma")
+    cmds.file(rename=path)
+    cmds.file(save=True, type="mayaAscii")
+    cmds.file(new=True, force=True)
+    cmds.file(path, open=True, force=True)
+    (city,) = cmds.ls(type="cityLayout")
+    live.tick()
+    cmds.move(-50, 0, 20, _center(city), absolute=True)
+    live.tick()
+    assert_drawn(city, layout(city))
+
+
+def test_a_city_brought_back_by_redo_or_undo_still_updates(city):
+    curve = cmds.listConnections(f"{city}.outline", destination=False)[0]
+    cmds.delete(city)
+    live.tick()  # a deleted city is skipped
+    cmds.undo()
+    live.tick()
+    cmds.move(35, 0, 35, _center(city), absolute=True)
+    live.tick()
+    assert_drawn(city, layout(city))
+    assert draw.boxes(city)
+    assert cmds.objExists(curve)

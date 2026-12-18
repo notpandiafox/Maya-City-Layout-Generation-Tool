@@ -1,0 +1,75 @@
+"""Live update: a city redraws itself when its curve, centers or settings change.
+
+A dirty callback on each city node marks the city; a timer redraws the marked cities. Measured
+with a real mouse drag in Maya 2027: the timer fires during a drag (idle events don't), and boxes
+changed from a timer show, while boxes changed before a viewport draw don't. A dirty callback
+fires only when a clean plug turns dirty; the redraw reads every input, which cleans them again.
+"""
+
+import maya.api.OpenMaya as om
+from maya import cmds
+
+from citymaya import scene
+from citymaya.node import NAME
+from citymaya.rules import CityError
+
+PERIOD = 0.03  # seconds between timer checks
+
+_callbacks = []  # the plug-in's own callback ids, removed by stop()
+_watched = {}  # MObjectHandle hash code: (handle, its callback ids), one per city node
+_pending = set()  # hash codes of cities waiting for a redraw
+_warned = {}  # hash code: the last warning shown for that city
+
+
+def _watch(node, *_):
+    handle = om.MObjectHandle(node)
+    key = handle.hashCode()
+    if key not in _watched:  # an undo or redo can add the same node again
+        ids = [
+            om.MNodeMessage.addNodeDirtyPlugCallback(node, lambda *_: _pending.add(key)),
+            om.MNodeMessage.addNodeDestroyedCallback(node, lambda *_: _forget(key)),
+        ]
+        _watched[key] = (handle, ids)
+
+
+def _forget(key):
+    """A freed node's hash code can come back for a new node, so its entry must go with it."""
+    _, ids = _watched.pop(key)
+    om.MMessage.removeCallbacks(ids)
+    _pending.discard(key)
+    _warned.pop(key, None)
+
+
+def _redraw(city, key):
+    try:
+        message = "; ".join(scene.redraw(city))
+    except CityError as error:
+        message = str(error)
+    if message and message != _warned.get(key):
+        cmds.warning(f"{city}: {message}")
+    _warned[key] = message
+
+
+def tick(*_):
+    """Redraws every city whose inputs changed since the last tick. Maya's timer calls this."""
+    while _pending:
+        key = _pending.pop()
+        handle, _ = _watched[key]
+        if handle.isValid():  # a deleted city waits in the undo queue: skip it
+            _redraw(om.MFnDependencyNode(handle.object()).name(), key)
+
+
+def start():
+    """Watches every city node made from now on. The plug-in calls this when it loads."""
+    _callbacks.append(om.MDGMessage.addNodeAddedCallback(_watch, NAME))
+    _callbacks.append(om.MTimerMessage.addTimerCallback(PERIOD, tick))
+
+
+def stop():
+    """Removes the plug-in's callbacks. The plug-in calls this when it unloads.
+
+    Maya won't unload it while any city exists, even one in the undo queue, so by now every
+    city's own callbacks went with its node.
+    """
+    om.MMessage.removeCallbacks(_callbacks)
+    _callbacks.clear()

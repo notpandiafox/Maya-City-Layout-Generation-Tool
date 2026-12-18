@@ -49,6 +49,8 @@ def _curve(shape):
 
 def outline(city):
     """The curve connected to the city, sampled in world space: the outline generate() gets."""
+    node = om.MFnDependencyNode(om.MSelectionList().add(city).getDependNode(0))
+    node.findPlug("outline", False).asMObject()  # reading the plug cleans it: live update's cue
     shape = cmds.listConnections(f"{city}.outline", destination=False, shapes=True)[0]
     return _sample(_curve(shape), om.MSpace.kWorld)
 
@@ -128,7 +130,7 @@ def redraw(city):
 def refit_grid(city):
     """Turns the grid to the angle the generator picks for the outline now, as one undo step.
 
-    shortcut: undo puts grid_angle back but not the boxes; live update (M4) redraws them then.
+    Undo puts grid_angle back; live update then redraws the boxes at it.
     """
     layout = _layout(city, None)
     with _one_undo_step("Refit grid"):

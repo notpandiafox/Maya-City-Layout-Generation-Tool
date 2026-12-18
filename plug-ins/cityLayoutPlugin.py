@@ -1,7 +1,8 @@
-"""Registers the cityLayout node. Maya finds this file through citylayout.mod."""
+"""Registers the cityLayout node and starts live update. Found through citylayout.mod."""
 
 import maya.api.OpenMaya as om
 
+from citymaya import live
 from citymaya.node import NAME, TYPE_ID, CityLayout
 
 
@@ -13,7 +14,9 @@ def initializePlugin(plugin):
     om.MFnPlugin(plugin, "city-tool", "0.1").registerNode(
         NAME, TYPE_ID, CityLayout.creator, CityLayout.initialize
     )
+    live.start()
 
 
 def uninitializePlugin(plugin):
+    live.stop()
     om.MFnPlugin(plugin).deregisterNode(TYPE_ID)
