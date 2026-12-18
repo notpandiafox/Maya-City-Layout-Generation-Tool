@@ -22,8 +22,21 @@ plan's task list, one task per commit, and stops for the user after each task.
 ## Feedback loop
 
 Every task is test-first: write the tests, run them and show they fail for the right reason,
-then write the code until they pass. The exact test, coverage and formatting commands get
-added here when the plan is approved. A task isn't done while any of them fails.
+then write the code until they pass. After every change, run all four commands below. A task
+isn't done while any of them fails, or while CI on GitHub is red. The current task list is
+`docs/layout-generator/plan.md` §6.
+
+```bash
+# once: dev tools in a venv (pinned in requirements-dev.txt)
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements-dev.txt
+
+# after every change
+.venv/Scripts/python -m coverage run -m pytest
+.venv/Scripts/python -m coverage report        # fails below 100% lines + branches
+.venv/Scripts/python -m ruff check .
+.venv/Scripts/python -m ruff format --check .
+```
 
 The generation logic stays plain Python with no Maya imports, so it's tested outside Maya.
 Code that calls `maya.cmds` is tested headless in Maya 2027's Python 3.13:
