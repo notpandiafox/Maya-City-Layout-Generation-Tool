@@ -43,8 +43,8 @@ def test_square_around_origin_has_negative_ids_and_partial_blocks():
     assert len(lots) == 14 * 14
     assert len(blocks) == 8 * 8
     ids = set(_ids(lots))
-    assert {"lot_-4_-4_1_1", "lot_3_3_0_0", "lot_3_-4_0_1"} <= ids
-    assert not {"lot_3_0_1_0", "lot_-4_0_0_0"} & ids
+    assert {"lot_m4_m4_1_1", "lot_3_3_0_0", "lot_3_m4_0_1"} <= ids
+    assert not {"lot_3_0_1_0", "lot_m4_0_0_0"} & ids
 
 
 def test_lots_sit_in_their_blocks_and_streets_are_street_width():

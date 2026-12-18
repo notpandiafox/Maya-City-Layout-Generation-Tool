@@ -16,6 +16,11 @@ def _x_range_in_band(a, b, z0, z1):
     return (min(x0, x1), max(x0, x1))
 
 
+def _num(k):
+    """A grid index as id text: "m" for minus, since USD and Maya names can't hold "-"."""
+    return f"m{-k}" if k < 0 else str(k)
+
+
 def place_lots(outline, angle, params):
     """Blocks holding at least one lot, and (lot id, corners) for every lot fully inside.
 
@@ -62,7 +67,7 @@ def place_lots(outline, angle, params):
                         continue
                     if (len(crossings) - bisect_right(crossings, (x0 + x1) / 2)) % 2 == 0:
                         continue
-                    lots.append((f"lot_{i}_{j}_{a}_{b}", quad(x0, z0, size)))
+                    lots.append((f"lot_{_num(i)}_{_num(j)}_{a}_{b}", quad(x0, z0, size)))
                     if (j, i) not in blocks:
                         blocks[(j, i)] = quad(i * pitch + half, j * pitch + half, params.block_size)
     return tuple(blocks[key] for key in sorted(blocks)), tuple(lots)

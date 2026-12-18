@@ -2,6 +2,7 @@
 
 import math
 import random
+import re
 from dataclasses import replace
 
 import pytest
@@ -226,3 +227,10 @@ def test_tiny_outline_gives_an_empty_layout():
 def test_bad_input_raises_layout_error(args, message):
     with pytest.raises(LayoutError, match=message):
         generate(*args)
+
+
+def test_lot_ids_are_valid_usd_and_maya_names():
+    # USD prim names and Maya node names allow only letters, digits and "_"; "-" is renamed.
+    ids = [lot.id for lot in generate(CITY, CENTERS).lots]
+    assert all(re.fullmatch(r"lot_(m?\d+_){2}\d+_\d+", lot_id) for lot_id in ids)
+    assert any("m" in lot_id for lot_id in ids)  # the city crosses the origin

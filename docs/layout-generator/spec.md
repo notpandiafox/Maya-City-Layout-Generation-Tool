@@ -33,8 +33,9 @@ reference its tests compare against.
 - **Lot:** a block split into `lots_per_side × lots_per_side` squares. A lot
   exists only if it lies entirely inside the outline.
 - **Lot id:** a name built from the lot's grid position, such as
-  `lot_12_-3_0_1`. It stays the same between runs, so placed assets and USD
-  prims can refer to it.
+  `lot_12_m3_0_1` (`m` for minus). It stays the same between runs, so placed
+  assets and USD prims can refer to it. It holds only letters, digits and `_`,
+  so it is a valid USD prim name and Maya node name.
 - **Influence:** a number from 0 to 1 for each lot. It's high near a center
   or where the map is painted up.
 - **Box:** the placeholder on a lot. It's a recommendation, not a building.

@@ -31,5 +31,5 @@ def simple_lot_ids(outline, angle, params):
                     if all(point_in_polygon(p, local) for p in corners) and not any(
                         segments_intersect(*side, *edge) for side in sides for edge in edges
                     ):
-                        kept.add(f"lot_{i}_{j}_{a}_{b}")
+                        kept.add(f"lot_{i}_{j}_{a}_{b}".replace("-", "m"))
     return kept
