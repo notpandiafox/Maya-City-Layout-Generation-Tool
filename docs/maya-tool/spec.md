@@ -22,7 +22,7 @@ scene. Create city sets `grid_angle` to the angle the generator picks; after tha
 ### Window
 Buttons: **Create city** (from the selected curve), **Refit grid**, **Add center**,
 **Paint ground**, **Load map image**, **Swap asset** (with a **One building** check box),
-**Place asset**, **Lock / Unlock**, **Remove asset**.
+**Place asset**, **Lock / Unlock**, **Remove asset**, **Export USD**.
 It only triggers actions; all state lives in the scene, so closing it changes nothing.
 
 ### Drawing and live update
@@ -108,8 +108,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | A building across a street | Use Place |
 
 ### Out of scope
-USD export, the `mayapy` run, road and sidewalk meshes, bending streets, several cities in one
-scene, the C++ node.
+USD export and the `mayapy` run (their own spec, `docs/usd-export/spec.md`), road and
+sidewalk meshes, bending streets, several cities in one scene, the C++ node.
 
 ### Flagged concerns
 - **The grid turns only on Refit grid.** That moves every lot and unlocked asset at once, and
