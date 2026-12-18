@@ -60,13 +60,6 @@ def write_files(folder, contents):
         os.replace(tmp, tmp.with_suffix(""))
 
 
-def write_city(folder, meters_per_unit=1.0):
-    """Write the root and the three layers. Later tasks fill the layers."""
-    layers = {ROOT: root_layer(meters_per_unit)}
-    layers.update((name, city_layer(name, meters_per_unit)) for name in LAYERS)
-    write_files(folder, {name: layer.ExportToString() for name, layer in layers.items()})
-
-
 def prim_names(names):
     """Valid USD names, in order; a name already taken gets _1, _2 and so on."""
     taken, result = set(), []

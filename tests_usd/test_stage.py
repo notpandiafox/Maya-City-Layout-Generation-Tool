@@ -3,13 +3,16 @@
 import pytest
 from pxr import Kind, Sdf, Usd, UsdGeom
 
-from cityusd.stage import LAYERS, ROOT, prim_names, write_city, write_files
+from citylayout import Layout
+from cityusd import write_city
+from cityusd.stage import LAYERS, ROOT, prim_names, write_files
 
 FILES = (ROOT, *LAYERS)
+EMPTY = Layout(0.0, (), (), ())
 
 
 def test_the_root_sublayers_placements_then_streets_then_layout(tmp_path):
-    write_city(tmp_path)
+    write_city(tmp_path, EMPTY)
     root = Sdf.Layer.FindOrOpen(str(tmp_path / ROOT))
     assert list(root.subLayerPaths) == ["placements.usda", "streets.usda", "layout.usda"]
 
@@ -17,7 +20,7 @@ def test_the_root_sublayers_placements_then_streets_then_layout(tmp_path):
 @pytest.mark.parametrize("name", FILES)
 @pytest.mark.parametrize("meters_per_unit", [1.0, 0.01])
 def test_every_file_has_the_same_stage_settings(tmp_path, name, meters_per_unit):
-    write_city(tmp_path, meters_per_unit)
+    write_city(tmp_path, EMPTY, meters_per_unit=meters_per_unit)
     stage = Usd.Stage.Open(str(tmp_path / name))
     assert UsdGeom.GetStageMetersPerUnit(stage) == meters_per_unit
     assert UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y
@@ -25,7 +28,7 @@ def test_every_file_has_the_same_stage_settings(tmp_path, name, meters_per_unit)
 
 
 def test_the_city_is_an_assembly_of_three_groups(tmp_path):
-    write_city(tmp_path)
+    write_city(tmp_path, EMPTY)
     stage = Usd.Stage.Open(str(tmp_path / ROOT))
     assert stage.GetCompositionErrors() == []
 
@@ -35,15 +38,17 @@ def test_the_city_is_an_assembly_of_three_groups(tmp_path):
     assert kind("/City") == Kind.Tokens.assembly
     for group in ("/City/Layout", "/City/Streets", "/City/Placements"):
         assert kind(group) == Kind.Tokens.group
-    # Each group lives in its own file, so each file has one owner.
-    for name, group in zip(LAYERS, ("Placements", "Streets", "Layout"), strict=True):
+    # Each group lives in its own file, so each file has one owner. The layout also owns the
+    # lot frames, which placements hang under.
+    owned = (["Placements"], ["Streets"], ["Layout", "Lots"])
+    for name, groups in zip(LAYERS, owned, strict=True):
         layer = Sdf.Layer.FindOrOpen(str(tmp_path / name))
-        assert [child.name for child in layer.GetPrimAtPath("/City").nameChildren] == [group]
+        assert [child.name for child in layer.GetPrimAtPath("/City").nameChildren] == groups
 
 
 def test_writing_twice_gives_the_same_bytes(tmp_path):
-    write_city(tmp_path / "a")
-    write_city(tmp_path / "b")
+    write_city(tmp_path / "a", EMPTY)
+    write_city(tmp_path / "b", EMPTY)
     for name in FILES:
         assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
 
