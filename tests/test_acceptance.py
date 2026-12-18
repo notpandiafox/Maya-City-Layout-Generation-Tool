@@ -226,6 +226,8 @@ def test_tiny_outline_gives_an_empty_layout():
         ((((0.0, 0.0), (1e150, 0.0), (1e150, 1e150), (0.0, 1e150)), ()), "limit of 100000"),
         ((SQUARE, (), Params(block_size=0.1, street_width=0.1, gap=0.0)), "raise block_size"),
         ((SQUARE, (), Params(lots_per_side=300, gap=0.0)), "limit of 100000"),
+        ((SQUARE, (), Params(), None, math.nan), "angle nan is not finite"),
+        ((SQUARE, (), Params(), None, "east"), "angle 'east' must be a number"),
     ],
 )
 def test_bad_input_raises_layout_error(args, message):
@@ -261,3 +263,25 @@ def test_points_a_hair_apart_count_as_one_point():
 def test_an_end_point_really_past_the_start_still_crosses_itself():
     with pytest.raises(LayoutError, match="crosses itself"):
         generate(_sampled_ellipse(1e-3), CENTERS)
+
+
+@pytest.mark.parametrize("outline", [CITY, TURNED_RECT, L_SHAPE])
+def test_passing_the_chosen_angle_gives_the_same_layout(outline):
+    layout = generate(outline, CENTERS)
+    assert generate(outline, CENTERS, angle=layout.angle) == layout
+
+
+def test_a_fixed_angle_keeps_lots_still_when_the_outline_changes():
+    before = generate(CITY, CENTERS)
+    edited = ((CITY[0][0] * 1.3, CITY[0][1] * 1.3), *CITY[1:])  # one point pulled outward
+    assert generate(edited, CENTERS).angle != pytest.approx(before.angle)  # it would turn the grid
+    after = generate(edited, CENTERS, angle=before.angle)
+    old, new = {lot.id: lot for lot in before.lots}, {lot.id: lot for lot in after.lots}
+    assert len(old.keys() & new.keys()) > 0.9 * len(old)
+    assert all(new[i].corners == old[i].corners for i in old.keys() & new.keys())
+
+
+def test_a_given_angle_is_wrapped_like_the_chosen_one():
+    assert generate(SQUARE, (), angle=95) == generate(SQUARE, (), angle=5)
+    assert generate(SQUARE, (), angle=-85).angle == pytest.approx(5)
+    assert generate(SQUARE, (), angle=90).angle == 0.0

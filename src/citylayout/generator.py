@@ -1,20 +1,32 @@
 """generate(): check the input, then lay out the grid, the lots' influence and the boxes."""
 
-from citylayout.geometry import grid_angle, parse_outline
+from citylayout.geometry import grid_angle, parse_outline, wrap_angle
 from citylayout.influence import centers_or_centroid, influence
 from citylayout.lots import place_lots
-from citylayout.model import Box, Layout, Lot, Params, check_map, check_params, parse_point
+from citylayout.model import (
+    Box,
+    Layout,
+    Lot,
+    Params,
+    check_map,
+    check_params,
+    parse_angle,
+    parse_point,
+)
 from citylayout.rng import lot_stream
 
 
-def generate(outline, centers, params=Params(), painted_map=None):
-    """The city layout for a closed outline. Raises LayoutError on bad input."""
+def generate(outline, centers, params=Params(), painted_map=None, angle=None):
+    """The city layout for a closed outline. Raises LayoutError on bad input.
+
+    `angle` fixes the grid's direction in degrees; None picks the smallest enclosing rectangle's.
+    """
     check_params(params)
     if painted_map is not None:
         check_map(painted_map)
     poly = parse_outline(outline)
     centers = centers_or_centroid(tuple(parse_point(c, "center") for c in centers), poly)
-    angle = grid_angle(poly)
+    angle = grid_angle(poly) if angle is None else wrap_angle(parse_angle(angle))
     blocks, placed = place_lots(poly, angle, params)
     side = params.block_size / params.lots_per_side - 2 * params.gap
     lots, boxes = [], []

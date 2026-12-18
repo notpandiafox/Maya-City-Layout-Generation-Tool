@@ -142,11 +142,14 @@ def enclosing_rectangles(poly):
         along = [x * ux + z * uz for x, z in hull]
         across = [z * ux - x * uz for x, z in hull]
         area = (max(along) - min(along)) * (max(across) - min(across))
-        angle = math.degrees(math.atan2(uz, ux)) % 90
-        if 90 - angle < 1e-9:  # 89.999999999 is 0 turned by float noise
-            angle = 0.0
-        rectangles.append((area, angle))
+        rectangles.append((area, wrap_angle(math.degrees(math.atan2(uz, ux)))))
     return tuple(rectangles)
+
+
+def wrap_angle(degrees):
+    """An angle in degrees as a grid angle in [0, 90). Blocks are square, so 90 is 0."""
+    angle = degrees % 90
+    return 0.0 if 90 - angle < 1e-9 else angle  # 89.999999999 is 0 turned by float noise
 
 
 def grid_angle(poly):

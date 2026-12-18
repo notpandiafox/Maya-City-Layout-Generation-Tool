@@ -92,6 +92,17 @@ def check_params(params):
         bad("seed", "a whole number")
 
 
+def parse_angle(value):
+    """A given grid angle as a float; LayoutError if it isn't a finite number."""
+    try:
+        angle = float(value)
+    except (TypeError, ValueError):
+        raise LayoutError(f"angle {value!r} must be a number") from None
+    if not math.isfinite(angle):
+        raise LayoutError(f"angle {angle} is not finite")
+    return angle
+
+
 def check_map(painted_map):
     """Raise LayoutError for a bad origin or cell size, ragged rows, or a value outside -1 to 1."""
     parse_point(painted_map.origin, "map origin")
