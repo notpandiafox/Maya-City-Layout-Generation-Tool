@@ -51,9 +51,13 @@ def check(city):
 
 
 def export(city, folder):
-    """Writes all four layers into `folder`, after check(): a refusal writes nothing."""
+    """Writes all four layers into `folder`, after check(). A refusal or a failure writes
+    nothing."""
     check(city)
     from cityusd import write_city
 
     meters_per_unit = om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
-    write_city(folder, scene.layout(city), scene.params(city), _records(city), meters_per_unit)
+    try:
+        write_city(folder, scene.layout(city), scene.params(city), _records(city), meters_per_unit)
+    except (OSError, ValueError) as error:  # a missing or broken asset, an unwritable folder
+        raise CityError(str(error)) from None

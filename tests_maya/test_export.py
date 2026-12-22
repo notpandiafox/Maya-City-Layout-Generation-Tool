@@ -5,7 +5,7 @@ import math
 import pytest
 from drawn import layout, usda
 from maya import cmds
-from pxr import Gf, Usd, UsdGeom
+from pxr import Gf, Sdf, Usd, UsdGeom
 
 from citymaya import draw, export, live, placements, scene, ui
 from citymaya.rules import CityError, lot_numbers
@@ -134,6 +134,27 @@ def test_the_button_refuses_a_lost_lot_before_asking_for_a_folder(city, monkeypa
     dict(ui.BUTTONS)["Export USD"]()
     assert asked == []
     assert len(shown) == 1 and "hall" in shown[0]
+
+
+@pytest.mark.parametrize(
+    "break_hall",
+    [
+        lambda hall: hall.unlink(),  # FileNotFoundError
+        lambda hall: (  # ValueError; reloaded, as USD keeps the file the viewport opened
+            hall.write_text(hall.read_text().replace('defaultPrim = "Asset"', "")),
+            Sdf.Layer.Find(str(hall)).Reload(force=True),
+        ),
+    ],
+    ids=["deleted", "no defaultPrim"],
+)
+def test_the_button_warns_when_an_asset_is_broken(city, tmp_path, monkeypatch, break_hall):
+    shown = []
+    monkeypatch.setattr(ui.cmds, "warning", shown.append)
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [str(tmp_path / "out")])
+    break_hall(tmp_path / "hall.usda")
+    dict(ui.BUTTONS)["Export USD"]()  # a warning, not a raised error
+    assert len(shown) == 1 and "hall.usda" in shown[0]
+    assert not (tmp_path / "out" / "city.usda").exists()
 
 
 def test_the_button_warns_when_refused(city, monkeypatch):
