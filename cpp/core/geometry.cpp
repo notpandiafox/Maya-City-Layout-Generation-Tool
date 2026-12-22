@@ -1,5 +1,7 @@
 // src/citylayout/geometry.py
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "citylayout.hpp"
 
@@ -21,6 +23,112 @@ double wrap_angle(double degrees) {
         angle = 0.0;  // and +0.0, never -0.0
     }
     return 90.0 - angle < 1e-9 ? 0.0 : angle;  // 89.999999999 is 0 turned by float noise
+}
+
+double py_max(const std::vector<double>& values) {
+    double best = values.at(0);
+    for (double value : values) {
+        if (value > best) best = value;
+    }
+    return best;
+}
+
+double py_min(const std::vector<double>& values) {
+    double best = values.at(0);
+    for (double value : values) {
+        if (value < best) best = value;
+    }
+    return best;
+}
+
+double signed_area(const std::vector<Point>& poly) {
+    double total = 0.0;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        Point a = poly[i], b = poly[(i + 1) % poly.size()];
+        total += a.x * b.z - b.x * a.z;
+    }
+    return total / 2;
+}
+
+namespace {
+
+int orient(Point a, Point b, Point c) {
+    double value = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    return (value > 0) - (value < 0);
+}
+
+bool within_box(Point a, Point b, Point p) {
+    return std::min(a.x, b.x) <= p.x && p.x <= std::max(a.x, b.x) && std::min(a.z, b.z) <= p.z &&
+           p.z <= std::max(a.z, b.z);
+}
+
+bool near(Point p, Point q, double eps) {
+    return std::abs(p.x - q.x) <= eps && std::abs(p.z - q.z) <= eps;
+}
+
+}  // namespace
+
+bool segments_intersect(Point a, Point b, Point c, Point d) {
+    int o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+    if (o1 != o2 && o3 != o4) return true;
+    return (o1 == 0 && within_box(a, b, c)) || (o2 == 0 && within_box(a, b, d)) ||
+           (o3 == 0 && within_box(c, d, a)) || (o4 == 0 && within_box(c, d, b));
+}
+
+bool has_self_crossing(const std::vector<Point>& poly) {
+    std::size_t n = poly.size();
+    auto start = [&](std::size_t i) { return poly[i]; };
+    auto end = [&](std::size_t i) { return poly[(i + 1) % n]; };
+    std::vector<std::size_t> order(n);
+    for (std::size_t i = 0; i < n; ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t i, std::size_t j) {
+        return std::min(start(i).x, end(i).x) < std::min(start(j).x, end(j).x);
+    });
+    std::vector<std::size_t> active;
+    for (std::size_t i : order) {
+        double left = std::min(start(i).x, end(i).x);
+        std::vector<std::size_t> kept;
+        for (std::size_t j : active) {
+            if (std::max(start(j).x, end(j).x) >= left) kept.push_back(j);
+        }
+        active = kept;
+        for (std::size_t j : active) {
+            std::size_t gap = (i + n - j) % n;
+            if (gap == 1 || gap == n - 1) continue;  // neighbours share a corner by construction
+            if (segments_intersect(start(i), end(i), start(j), end(j))) return true;
+        }
+        active.push_back(i);
+    }
+    return false;
+}
+
+double tolerance(const std::vector<Point>& points) {
+    std::vector<double> sizes;
+    for (Point p : points) {
+        sizes.push_back(std::abs(p.x));
+        sizes.push_back(std::abs(p.z));
+    }
+    return 1e-9 * (sizes.empty() ? 0.0 : py_max(sizes));
+}
+
+std::vector<Point> parse_outline(const std::vector<Point>& outline) {
+    std::vector<Point> raw;
+    for (Point p : outline) raw.push_back(parse_point(p, "outline point"));
+    double eps = tolerance(raw);
+    std::vector<Point> poly;
+    for (Point p : raw) {
+        if (poly.empty() || !near(p, poly.back(), eps)) poly.push_back(p);
+    }
+    if (poly.size() > 1 && near(poly.back(), poly.front(), eps)) poly.pop_back();
+    if (poly.size() < 3) {
+        throw LayoutError("outline needs at least 3 distinct points, got " +
+                          std::to_string(poly.size()));
+    }
+    if (has_self_crossing(poly)) throw LayoutError("outline crosses itself");
+    double area = signed_area(poly);
+    if (area == 0) throw LayoutError("outline has no area");
+    if (!std::isfinite(area)) throw LayoutError("outline is too large");
+    return poly;
 }
 
 }  // namespace citylayout
