@@ -8,13 +8,15 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from citylayout import LayoutError, PaintedMap, Params, generate
-from citylayout.geometry import area_centroid, parse_outline
+from citylayout.footprint import covered, footprint
+from citylayout.geometry import area_centroid, parse_outline, point_in_polygon
 from citylayout.model import check_params
 from citymaya import draw
 from citymaya.rules import (
     CityError,
     combine_map,
     follow,
+    leaves,
     lost_lots,
     lot_frame,
     paint_grid,
@@ -190,7 +192,7 @@ def redraw(city):
     """
     layout = _layout(city, cmds.getAttr(f"{city}.grid_angle"))
     placed = _placed(city)
-    unlocked = [(path, lot_ids) for path, locked, lot_ids in placed if not locked]
+    unlocked = [(path, lot_ids) for path, locked, lot_ids, _ in placed if not locked]
     lost = lost_lots([(path.split("|")[-1], lot_ids) for path, lot_ids in unlocked], _ids(layout))
     if lost:
         named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
@@ -198,9 +200,14 @@ def redraw(city):
             f"this edit removes lots under unlocked placements ({named}), so the city stopped: "
             "lock or remove those placements, or undo the edit"
         )
-    draw.update(city, layout, {lot_id for _, lot_ids in unlocked for lot_id in lot_ids})
     _follow(placed, layout)
-    return _too_small(layout)
+    stands = _stands(city, placed)
+    hidden = set()
+    for _, locked, lot_ids, corners in stands:  # spec req 11
+        hidden.update(lot_ids if lot_ids and not locked else covered(corners, layout.boxes))
+    draw.update(city, layout, hidden)
+    shape = parse_outline(outline(city)) if stands else ()
+    return _too_small(layout) + _street_warnings(stands, layout, shape)
 
 
 def layout(city):
@@ -213,16 +220,43 @@ def _ids(layout):
 
 
 def _placed(city):
-    """(long path, locked, lot ids) of each placement. Reading each link's value cleans it, so
-    the next lock change dirties the city again."""
+    """(long path, locked, lot ids, link index) of each placement. Reading each link's value
+    cleans it, so the next lock change dirties the city again."""
     plug = _plug(city, "placements")
     placed = []
-    for index in range(plug.evaluateNumElements()):
-        link = plug.elementByPhysicalIndex(index)
+    for index in plug.getExistingArrayAttributeIndices():
+        link = plug.elementByLogicalIndex(index)
         if link.isDestination:  # a removed placement leaves its element unlinked
             path = om.MFnDagNode(link.source().node()).fullPathName()
-            placed.append((path, link.asBool(), cmds.getAttr(f"{path}.lotIds") or []))
+            placed.append((path, link.asBool(), cmds.getAttr(f"{path}.lotIds") or [], index))
     return placed
+
+
+def _stands(city, placed):
+    """(name, locked, lot ids, footprint corners) of each placement where it stands now. Reading
+    its matrix link cleans it, so the next move dirties the city again."""
+    matrices = _plug(city, "placement_matrices")
+    stands = []
+    for path, locked, lot_ids, index in placed:
+        matrices.elementByLogicalIndex(index).asMObject()
+        x, _, z = cmds.getAttr(f"{path}.translate")[0]
+        corners = footprint(cmds.getAttr(f"{path}.extent"), (x, z), cmds.getAttr(f"{path}.rotateY"))
+        stands.append((path.split("|")[-1], locked, lot_ids, corners))
+    return stands
+
+
+def _street_warnings(stands, layout, shape):
+    """A warning for each placement reaching past its block or the outline (spec req 15)."""
+    here, warnings = _ids(layout), []
+    for name, _, lot_ids, corners in stands:
+        if lot_ids and here.issuperset(lot_ids):
+            center = lot_frame(lot_ids, layout)[:2]
+            block = next(b for b in layout.blocks if point_in_polygon(center, b))
+            if leaves(corners, block):
+                warnings.append(f"{name} leaves its block")
+        if leaves(corners, shape):
+            warnings.append(f"{name} leaves the outline")
+    return warnings
 
 
 def _follow(placed, layout):
@@ -231,7 +265,7 @@ def _follow(placed, layout):
     is unlocked later stays where it is and follows from there."""
     here = _ids(layout)
     with draw._undo_off():
-        for path, locked, lot_ids in placed:
+        for path, locked, lot_ids, _ in placed:
             if not lot_ids or not here.issuperset(lot_ids):
                 continue
             old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(lot_ids, layout)

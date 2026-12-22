@@ -60,7 +60,8 @@ def _swap():
     placements.selected_lots(city, selected)  # refuse before asking for a file
     asset = _asset_file("Swap boxes for a USD asset")
     if asset:
-        placements.swap(city, selected, asset, one_building=options["one_building"])
+        made = placements.swap(city, selected, asset, one_building=options["one_building"])
+        return placements.fit_warnings(city, made)
     return []
 
 

@@ -3,6 +3,8 @@
 import math
 import re
 
+from citylayout.geometry import point_in_polygon
+
 
 class CityError(Exception):
     """An action the tool refuses. The message says why, for the artist."""
@@ -164,3 +166,53 @@ def lost_lots(placed, lot_ids):
     req 16)."""
     lost = [(name, [i for i in lots if i not in lot_ids]) for name, lots in placed]
     return [(name, missing) for name, missing in lost if missing]
+
+
+def fit_warnings(name, size, target, tolerance, against):
+    """A warning for each of width, depth and height in `size` that differs from `target`'s by
+    more than `tolerance` of it; `against` names what each target is (spec req 14)."""
+    warnings = []
+    for dimension, value, wanted, what in zip(
+        ("width", "depth", "height"), size, target, against, strict=True
+    ):
+        off = abs(value - wanted) / wanted
+        if off > tolerance:
+            warnings.append(
+                f"{name}'s {dimension} {value:.2f} is {off:.0%} off {what}'s {wanted:.2f} "
+                f"(fit_tolerance {tolerance:.0%})"
+            )
+    return warnings
+
+
+def _side(o, u, v):
+    """Which side of the line o to u the point v is: positive left, negative right, 0 on it."""
+    return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+
+
+def _crosses(a, b, p, q):
+    """Whether segments ab and pq cross, each one's ends strictly either side of the other."""
+    return _side(a, b, p) * _side(a, b, q) < 0 and _side(p, q, a) * _side(p, q, b) < 0
+
+
+def _strictly_inside(point, corners):
+    turns = [_side(a, b, point) for a, b in zip(corners, corners[1:] + corners[:1], strict=True)]
+    return all(t > 0 for t in turns) or all(t < 0 for t in turns)
+
+
+def leaves(corners, polygon):
+    """Whether a convex footprint reaches outside `polygon` (spec req 15). Flush with its edge is
+    inside.
+
+    With no polygon edge crossing the footprint's and no polygon corner inside it, the polygon's
+    edges all lie clear of the footprint, so its center alone says inside or out.
+    """
+    xs, zs = [x for x, _ in corners], [z for _, z in corners]
+    sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
+    for p, q in zip(polygon, list(polygon[1:]) + [polygon[0]], strict=True):
+        if max(p[0], q[0]) < min(xs) or min(p[0], q[0]) > max(xs):
+            continue  # a polygon edge clear of the footprint's box can't meet it
+        if max(p[1], q[1]) < min(zs) or min(p[1], q[1]) > max(zs):
+            continue
+        if _strictly_inside(p, corners) or any(_crosses(a, b, p, q) for a, b in sides):
+            return True
+    return not point_in_polygon((sum(xs) / 4, sum(zs) / 4), polygon)
