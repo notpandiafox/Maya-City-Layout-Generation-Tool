@@ -1,0 +1,11 @@
+#usda 1.0
+(
+    defaultPrim = "Marker"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+# Nothing to bound: an asset with no geometry, such as an empty locator.
+def Xform "Marker"
+{
+}

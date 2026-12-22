@@ -4,9 +4,10 @@
 
 ### 1. Scope
 The package `cityusd`: writing and reading the four layers, the lost-lot check, the Export USD
-button and the headless regenerate. It imports `pxr` and `citylayout`, never `maya`, except in
-the two Maya-facing files (section 3). Nothing here edits `src/citylayout/` or the Maya tool's
-files; where it needs the Maya tool, it waits for that task.
+button and the headless regenerate. `cityusd` imports `pxr` and `citylayout`, never `maya`; the
+two Maya-facing files (section 3) sit outside it. Nothing here edits `src/citylayout/`, and of
+the Maya tool's files only `ui.py` gets the button; where it needs the Maya tool, it waits for
+that task.
 
 ### 2. Decisions
 
@@ -36,7 +37,7 @@ src/cityusd/
   placements.py             placements.usda: write, read back, offsets from frames
   streets.py                streets.usda, from the shared street ground function (U7)
   lost.py                   lost-lot check
-  maya_export.py            Export USD: Maya scene to Placement records (Maya-facing)
+src/citymaya/export.py      Export USD: Maya scene to Placement records (Maya-facing)
 tools/regenerate.py         the headless run (Maya-facing)
 tests_usd/                  CI (usd-core) and mayapy; .usda asset fixtures (cm/m, Y-up/Z-up)
 bench/bench_usd.py          export of a 500-lot city
@@ -100,7 +101,7 @@ and a regenerate hides what the export hid. Nothing is passed in from Maya.
 regenerate; a locked placement on a lot that moved hides what it overlaps, not its old lot.
 
 **U9. Export USD button.** *Waits for Maya tasks M2 (window) and M9 (placements).*
-`maya_export.py` turns the scene's placements into records and calls `write_city`; the folder
+`citymaya/export.py` turns the scene's placements into records and calls `write_city`; the folder
 dialog defaults to `usd/<scene name>/` next to the scene; refused while the city is stopped on a
 lost lot (rule 14).
 *Tests (mayapy):* export of a scene with a swap, a one-building swap and a free placement
