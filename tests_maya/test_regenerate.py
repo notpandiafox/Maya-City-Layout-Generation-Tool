@@ -148,3 +148,14 @@ def test_an_export_in_another_unit_exits_with_1_and_changes_no_file(city, tmp_pa
 
     assert {p.name: p.read_bytes() for p in folder.iterdir()} == files
     assert "unit" in capsys.readouterr().err
+
+
+def test_a_folder_that_was_never_exported_exits_with_1(city, tmp_path, capsys):
+    _, path, _, _ = city
+    assert regenerate.main([str(path), str(tmp_path / "usd")]) == 1
+    assert "placements.usda" in capsys.readouterr().err
+
+
+def test_a_scene_that_does_not_exist_exits_with_1(tmp_path, capsys):
+    assert regenerate.main([str(tmp_path / "gone.ma"), str(tmp_path / "usd")]) == 1
+    assert "gone.ma" in capsys.readouterr().err

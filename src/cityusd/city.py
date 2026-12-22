@@ -1,6 +1,9 @@
 """Writing the city: everything from Maya, or only the generated layers on a regenerate."""
 
+import math
 from pathlib import Path
+
+from pxr import Sdf
 
 from citylayout.model import Params
 from cityusd.layout import layout_layer
@@ -43,7 +46,18 @@ def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit
     """Write only the generated layers, never placements.usda: what a regenerate does. The
     placements, read back with read_placements(), say which frames it needs and which boxes
     to hide. Writes city.usda too, if it's missing. Raises LostLot, writing nothing, if any
-    would lose its lots."""
+    would lose its lots, FileNotFoundError if the folder holds no export, and ValueError if
+    the export is in another unit."""
+    exported = Path(folder) / "placements.usda"
+    if not exported.exists():
+        raise FileNotFoundError(f"{exported} is missing: export the city from Maya first")
+    layer = Sdf.Layer.FindOrOpen(str(exported))  # held: its specs expire with it
+    unit = layer.pseudoRoot.GetInfo("metersPerUnit")
+    if not math.isclose(unit, meters_per_unit):  # USD doesn't convert units between layers
+        raise ValueError(
+            f"the city was exported with 1 unit = {unit} m, not {meters_per_unit} m: "
+            "set the scene's unit back, or export again"
+        )
     layers = {"layout.usda": _layout(layout, params, placements, meters_per_unit, hidden)}
     layers["streets.usda"] = streets_layer(layout, meters_per_unit)
     if not (Path(folder) / ROOT).exists():

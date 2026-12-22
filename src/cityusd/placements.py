@@ -84,6 +84,9 @@ def read_placements(folder):
     """The placements in `folder`, as the records they were written from. Placements on lots
     are put back in world space through the layout.usda they were written with."""
     folder = Path(folder)
+    for name in ("placements.usda", "layout.usda"):
+        if not (folder / name).exists():
+            raise FileNotFoundError(f"{folder / name} is missing: export the city from Maya first")
     layer = Sdf.Layer.FindOrOpen(str(folder / "placements.usda"))  # where the asset paths are
     root = Sdf.Layer.CreateAnonymous()  # not city.usda: a regenerate works without it
     root.subLayerPaths = [layer.identifier, str(folder / "layout.usda")]
@@ -95,22 +98,29 @@ def read_placements(folder):
               frame.GetChildren()]  # fmt: skip
     records = []
     for prim in prims:
-        translate = prim.GetAttribute("xformOp:translate").Get()
-        turn = prim.GetAttribute("xformOp:rotateY").Get()
-        frame = prim.GetParent()
-        if frame.GetPath() != Sdf.Path("/City/Placements"):
-            translate = world.GetLocalToWorldTransform(frame).Transform(translate)
-            turn -= angle
-        (reference,) = layer.GetPrimAtPath(prim.GetPath()).referenceList.prependedItems
-        records.append(
-            Placement(
-                name=prim.GetName(),
-                asset=os.path.normpath(folder / reference.assetPath),
-                translate=tuple(translate),
-                rotate_y=turn,
-                lot_ids=tuple(prim.GetAttribute("city:lotIds").Get()),
-                locked=prim.GetAttribute("city:locked").Get(),
-                source=prim.GetAttribute("city:source").Get(),
-            )
-        )
+        try:  # placements.usda may be hand-edited (USD spec, flagged concern 2)
+            records.append(_record(prim, layer, world, angle, folder))
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"{prim.GetPath()} in placements.usda can't be read: {error}"
+            ) from None
     return tuple(records)
+
+
+def _record(prim, layer, world, angle, folder):
+    translate = prim.GetAttribute("xformOp:translate").Get()
+    turn = prim.GetAttribute("xformOp:rotateY").Get()
+    frame = prim.GetParent()
+    if frame.GetPath() != Sdf.Path("/City/Placements"):
+        translate = world.GetLocalToWorldTransform(frame).Transform(translate)
+        turn -= angle
+    (reference,) = layer.GetPrimAtPath(prim.GetPath()).referenceList.prependedItems
+    return Placement(
+        name=prim.GetName(),
+        asset=os.path.normpath(folder / reference.assetPath),
+        translate=tuple(translate),
+        rotate_y=turn,
+        lot_ids=tuple(prim.GetAttribute("city:lotIds").Get()),
+        locked=prim.GetAttribute("city:locked").Get(),
+        source=prim.GetAttribute("city:source").Get(),
+    )

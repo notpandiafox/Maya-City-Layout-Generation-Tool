@@ -4,7 +4,7 @@ import dataclasses
 import os
 
 import pytest
-from pxr import Usd, UsdGeom
+from pxr import Sdf, Usd, UsdGeom
 from test_placements import CM_ZUP, LAYOUT, LOT, PARAMS, _placement, _spanning
 
 from cityusd import LostLot, read_placements, write_city, write_layout
@@ -107,3 +107,48 @@ def test_a_regenerate_writes_city_usda_only_when_missing(tmp_path):
     root.unlink()
     write_layout(tmp_path, LAYOUT, PARAMS)
     assert root.read_bytes() == written
+
+
+@pytest.mark.parametrize("name", ["placements.usda", "layout.usda"])
+def test_reading_a_folder_missing_a_layer_names_it(tmp_path, name):
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
+    (tmp_path / name).unlink()
+    with pytest.raises(FileNotFoundError, match=name):
+        read_placements(tmp_path)
+
+
+def _edit_tower(folder, change):
+    """Hand-edit the tower's prim in placements.usda, as an artist might."""
+    layer = Sdf.Layer.FindOrOpen(str(folder / "placements.usda"))
+    change(layer.GetPrimAtPath(f"/City/Lots/{LOT}/tower"))
+    layer.Save()
+
+
+def _second_reference(spec):
+    spec.referenceList.Prepend(Sdf.Reference("./other.usda"))
+
+
+def _no_lot_ids(spec):
+    spec.RemoveProperty(spec.attributes["city:lotIds"])
+
+
+@pytest.mark.parametrize("change", [_second_reference, _no_lot_ids])
+def test_a_hand_edited_placement_that_cant_be_read_is_named(tmp_path, change):
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
+    _edit_tower(tmp_path, change)
+    with pytest.raises(ValueError, match=f"/City/Lots/{LOT}/tower"):
+        read_placements(tmp_path)
+
+
+def test_a_regenerate_in_another_unit_than_the_export_writes_nothing(tmp_path):
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS, meters_per_unit=0.01)
+    files = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="unit"):
+        write_layout(tmp_path, LAYOUT, PARAMS, read_placements(tmp_path), meters_per_unit=1.0)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == files
+
+
+def test_a_regenerate_of_a_folder_never_exported_writes_nothing(tmp_path):
+    with pytest.raises(FileNotFoundError, match="placements.usda"):
+        write_layout(tmp_path, LAYOUT, PARAMS)
+    assert list(tmp_path.iterdir()) == []
