@@ -4,7 +4,10 @@
 //   draws <seed> <lot id>   the lot's first two random draws
 //   repr <x>                x as Python's repr() writes it
 //   wrap <x>, radians <x>, degrees <x>
+// And `bench <runs>`: times generate() on the first line's city (bench/bench_cpp.py).
+#include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -78,8 +81,20 @@ std::vector<citylayout::Point> points(const json::Value& list) {
     return out;
 }
 
+// generate()'s arguments.
+struct City {
+    std::vector<citylayout::Point> outline, centers;
+    citylayout::Params params;
+    std::optional<citylayout::PaintedMap> painted_map;
+    std::optional<double> angle;
+
+    citylayout::Layout generate() const {
+        return citylayout::generate(outline, centers, params, painted_map, angle);
+    }
+};
+
 // One city: {"outline", "centers", "params", "map", "angle"}, as tests_cpp/cities.py writes it.
-std::string generate(const std::string& line) {
+City read_city(const std::string& line) {
     json::Value city = json::Reader(line).read();
     const json::Value& p = city["params"];
     citylayout::Params params;
@@ -104,9 +119,12 @@ std::string generate(const std::string& line) {
     }
     std::optional<double> angle;
     if (city["angle"].kind != json::Value::Null) angle = city["angle"].number();
+    return {points(city["outline"]), points(city["centers"]), params, painted_map, angle};
+}
+
+std::string generate(const std::string& line) {
     try {
-        return layout_text(citylayout::generate(points(city["outline"]), points(city["centers"]),
-                                                params, painted_map, angle));
+        return layout_text(read_city(line).generate());
     } catch (const citylayout::LayoutError& error) {
         return "{\"error\": " + json::quote(error.what()) + "}";
     }
@@ -125,10 +143,34 @@ std::string answer(const std::string& function, const std::string& line) {
     return hex(UNARY.at(function)(number(a)));
 }
 
+// "<lots> <boxes> <median> <fastest> <slowest>", in ms, for generate() run `runs` times.
+std::string bench(const std::string& line, int runs) {
+    City city = read_city(line);
+    citylayout::Layout layout = city.generate();
+    std::vector<double> times;
+    for (int k = 0; k < runs; ++k) {
+        auto start = std::chrono::steady_clock::now();
+        layout = city.generate();
+        times.push_back(std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - start)
+                            .count());
+    }
+    std::sort(times.begin(), times.end());
+    double median = runs % 2 ? times[runs / 2] : (times[runs / 2 - 1] + times[runs / 2]) / 2;
+    return std::to_string(layout.lots.size()) + " " + std::to_string(layout.boxes.size()) + " " +
+           number_text(median) + " " + number_text(times.front()) + " " + number_text(times.back());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     std::string function = argc > 1 ? argv[1] : "";
+    if (function == "bench") {  // one city, from the first line
+        std::string line;
+        std::getline(std::cin, line);
+        std::cout << bench(line, argc > 2 ? std::stoi(argv[2]) : 100) << "\n";
+        return 0;
+    }
     if (!function.empty() && function != "draws" && function != "repr" && !UNARY.count(function)) {
         std::cerr << "unknown function: " << function << "\n";
         return 2;
