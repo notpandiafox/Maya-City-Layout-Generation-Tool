@@ -6,7 +6,7 @@ import math
 import pytest
 
 from citylayout import Params, generate
-from citymaya.rules import CityError, lot_numbers, lot_rectangle
+from citymaya.rules import CityError, lot_frame, lot_numbers, lot_rectangle
 
 PARAMS = Params()  # 20 m blocks, 6 m streets, 2 x 2 lots of 10 m
 SIZE = PARAMS.block_size / PARAMS.lots_per_side
@@ -118,3 +118,11 @@ def test_lots_in_two_blocks_are_refused_naming_the_street():
 def test_a_lot_not_in_the_city_is_refused():
     with pytest.raises(CityError, match="lot_999_999_0_0"):
         lot_rectangle(["lot_999_999_0_0"], LAYOUT)
+
+
+def test_a_lot_frame_is_the_rectangles_center_and_the_grid_angle():
+    block = _whole_block()
+    lot_ids = [f"{block}_0_0", f"{block}_1_1"]
+    x, z, angle = lot_frame(lot_ids, LAYOUT)
+    assert (x, z) == lot_rectangle(lot_ids, LAYOUT)[1]
+    assert angle == LAYOUT.angle

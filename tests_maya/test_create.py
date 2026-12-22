@@ -138,6 +138,7 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
         "Load map image",
         "Swap",
         "Place",
+        "Lock / Unlock",
         "Remove",
     ]
     actions = dict(ui.BUTTONS)
@@ -146,7 +147,8 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     actions["Load map image"]()
     actions["Swap"]()
     actions["Place"]()
-    actions["Remove"]()  # nothing selected: a warning
+    actions["Lock / Unlock"]()  # nothing selected: a warning
+    actions["Remove"]()
     actions["Refit grid"]()
     actions["Paint ground"]()
     cmds.select(_circle(5.0))
@@ -192,7 +194,10 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     actions["Swap"]()
     assert swaps == [{"one_building": False}, {"one_building": True}]
     actions["Place"]()
-    assert cmds.getAttr(f"{placements.find(city)[0]}.asset") == asset
+    (placed,) = placements.find(city)
+    assert cmds.getAttr(f"{placed}.asset") == asset
+    actions["Lock / Unlock"]()  # Place left its locked placement selected
+    assert cmds.getAttr(f"{placed}.locked") is False
     cmds.select(clear=True)
     actions["Create city"]()  # nothing selected: a warning, no error
 
