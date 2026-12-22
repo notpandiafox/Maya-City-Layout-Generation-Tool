@@ -10,7 +10,8 @@ from contextlib import contextmanager
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya.rules import box_transform, ground_faces, paint_plane
+from citylayout.geometry import ground_faces
+from citymaya.rules import box_transform, paint_plane
 
 
 @contextmanager

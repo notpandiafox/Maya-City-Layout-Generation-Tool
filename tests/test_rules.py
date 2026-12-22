@@ -3,14 +3,13 @@
 import math
 
 import pytest
-from helpers import rotate
+from helpers import assert_faces_point_up
 
-from citylayout import Box, generate
+from citylayout import Box
 from citymaya.rules import (
     asset_conversion,
     box_transform,
     combine_map,
-    ground_faces,
     paint_grid,
     paint_plane,
     paint_value,
@@ -39,28 +38,6 @@ def test_a_turned_box_lands_on_the_generators_footprint():
         assert (x + translate[0], z + translate[2]) == pytest.approx(expected)
 
 
-def _assert_faces_point_up(points, counts, connects):
-    assert all(y == 0.0 for _, y, _ in points)
-    start = 0
-    for count in counts:
-        face = [points[i] for i in connects[start : start + count]]
-        start += count
-        # y of the face normal, right-handed: the sum of z_i * x_next - x_i * z_next.
-        normal_y = sum(
-            z0 * x1 - x0 * z1
-            for (x0, _, z0), (x1, _, z1) in zip(face, face[1:] + face[:1], strict=True)
-        )
-        assert normal_y > 0
-
-
-def test_ground_faces_point_up():
-    blocks = generate(rotate(((-200, -80), (200, -80), (200, 80), (-200, 80)), 25), ()).blocks
-    points, counts, connects = ground_faces(blocks)
-    assert counts == [4] * len(blocks)
-    assert sorted(connects) == list(range(len(points)))
-    _assert_faces_point_up(points, counts, connects)
-
-
 def test_the_paint_grid_covers_the_outline_with_a_vertex_every_quarter_block():
     outline = ((-30.0, -12.0), (41.0, -12.0), (41.0, 25.0), (-30.0, 25.0))
     origin, cell, columns, rows = paint_grid(outline, 20.0)
@@ -76,7 +53,7 @@ def test_the_paint_plane_lays_vertices_row_by_row_along_z_and_faces_up():
         (10.0, 0.0, -2.0), (12.0, 0.0, -2.0), (14.0, 0.0, -2.0),
     ]  # fmt: skip
     assert counts == [4, 4]
-    _assert_faces_point_up(points, counts, connects)
+    assert_faces_point_up(points, counts, connects)
 
 
 @pytest.mark.parametrize(

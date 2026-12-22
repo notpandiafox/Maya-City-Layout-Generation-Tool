@@ -2,15 +2,16 @@ import math
 import random
 
 import pytest
-from helpers import rotate
+from helpers import assert_faces_point_up, rotate
 from reference.naive_crossing import naive_self_crossing
 
-from citylayout import LayoutError
+from citylayout import LayoutError, generate
 from citylayout.geometry import (
     area_centroid,
     convex_hull,
     enclosing_rectangles,
     grid_angle,
+    ground_faces,
     has_self_crossing,
     parse_outline,
     point_in_polygon,
@@ -195,3 +196,11 @@ def test_turning_an_outline_turns_the_grid_by_the_same_angle():
 def test_quarter_turns_give_angle_zero_not_almost_ninety(turn):
     # Without snapping, float noise turns the L-shape at 450 degrees into 89.99999999999997.
     assert grid_angle(rotate(L_SHAPE, turn)) == pytest.approx(0, abs=1e-9)
+
+
+def test_ground_faces_point_up():
+    blocks = generate(rotate(((-200, -80), (200, -80), (200, 80), (-200, 80)), 25), ()).blocks
+    points, counts, connects = ground_faces(blocks)
+    assert counts == [4] * len(blocks)
+    assert sorted(connects) == list(range(len(points)))
+    assert_faces_point_up(points, counts, connects)

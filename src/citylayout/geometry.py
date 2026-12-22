@@ -157,3 +157,18 @@ def grid_angle(poly):
     rectangles = enclosing_rectangles(poly)
     smallest = min(area for area, _ in rectangles)
     return min(angle for area, angle in rectangles if area <= smallest * (1 + 1e-9))
+
+
+def ground_faces(blocks):
+    """Points (x, 0, z), face sizes and vertex indices for one face per block, facing up.
+
+    Block corners run counter-clockwise in (x, z), which is clockwise seen from above, so each
+    face takes them in reverse.
+    """
+    points, counts, connects = [], [], []
+    for block in blocks:
+        start = len(points)
+        points.extend((x, 0.0, z) for x, z in reversed(block))
+        counts.append(len(block))
+        connects.extend(range(start, start + len(block)))
+    return points, counts, connects

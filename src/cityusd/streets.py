@@ -2,7 +2,7 @@
 
 from pxr import Gf, Usd, UsdGeom, Vt
 
-from citymaya.rules import ground_faces
+from citylayout.geometry import ground_faces
 from cityusd.stage import city_layer
 
 

@@ -21,21 +21,6 @@ def box_transform(box):
     return (x, box.height / 2, z), (0.0, -box.angle, 0.0), (box.width, box.height, box.depth)
 
 
-def ground_faces(blocks):
-    """Points (x, 0, z), face sizes and vertex indices for one face per block, facing up.
-
-    Block corners run counter-clockwise in (x, z), which is clockwise seen from above, so each
-    face takes them in reverse.
-    """
-    points, counts, connects = [], [], []
-    for block in blocks:
-        start = len(points)
-        points.extend((x, 0.0, z) for x, z in reversed(block))
-        counts.append(len(block))
-        connects.extend(range(start, start + len(block)))
-    return points, counts, connects
-
-
 def paint_grid(outline, block_size):
     """The paint ground's grid over the outline's bounding box: origin, cell, columns, rows.
 

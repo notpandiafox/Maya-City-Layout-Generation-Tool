@@ -5,7 +5,7 @@ from pxr import Usd, UsdGeom
 from test_layout import LAYOUT, PARAMS
 
 from citylayout import Layout, Params, generate
-from citymaya.rules import ground_faces
+from citylayout.geometry import ground_faces
 from cityusd import write_city, write_layout
 
 

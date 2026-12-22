@@ -20,10 +20,10 @@ def test_cityusd_is_the_package_in_this_repo():
     assert Path(cityusd.__file__).parent == SRC / "cityusd"
 
 
-def test_importing_cityusd_imports_no_maya_module():
+def test_importing_cityusd_imports_no_maya_module_and_nothing_of_the_maya_tool():
     code = (
         "import sys, cityusd; "
-        "bad = [m for m in sys.modules if m == 'maya' or m.startswith('maya.')]; "
+        "bad = [m for m in sys.modules if m.split('.')[0] in ('maya', 'citymaya')]; "
         "sys.exit(f'maya modules imported: {bad}' if bad else 0)"
     )
     path = os.pathsep.join(filter(None, [str(SRC), os.environ.get("PYTHONPATH")]))
