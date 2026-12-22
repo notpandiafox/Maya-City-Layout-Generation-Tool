@@ -1,7 +1,9 @@
 """Small helpers shared by the tests."""
 
+import json
 import math
 
+from citylayout import PaintedMap, Params
 from citylayout.geometry import point_in_polygon, segments_intersect
 
 
@@ -30,3 +32,36 @@ def assert_faces_point_up(points, counts, connects):
             for (x0, _, z0), (x1, _, z1) in zip(face, face[1:] + face[:1], strict=True)
         )
         assert normal_y > 0
+
+
+def golden_city():
+    """generate()'s arguments for tests/golden/layout.json's city: a wobbly outline across the
+    origin turned 20 degrees, two centers, a map and a seed. The C++ core must match it."""
+    angles = [2 * math.pi * k / 40 for k in range(40)]
+    outline = [
+        (
+            (180 + 25 * math.sin(3 * t)) * math.cos(t) + 15,
+            (120 + 25 * math.sin(3 * t)) * math.sin(t),
+        )
+        for t in angles
+    ]
+    values = tuple(tuple(((5 * r + c) % 7 - 3) / 3 for c in range(5)) for r in range(5))
+    painted = PaintedMap((-150.0, -150.0), 60.0, values)
+    turned = rotate(outline, 20)
+    return turned, ((20.0, 10.0), (-90.0, -30.0)), Params(seed=7), painted
+
+
+def as_data(layout):
+    """A layout as JSON data, the golden file's shape."""
+    return json.loads(
+        json.dumps(
+            {
+                "angle": layout.angle,
+                "blocks": layout.blocks,
+                "lots": [[lot.id, lot.corners, lot.influence] for lot in layout.lots],
+                "boxes": [
+                    [b.lot_id, b.center, b.width, b.depth, b.angle, b.height] for b in layout.boxes
+                ],
+            }
+        )
+    )

@@ -50,6 +50,18 @@ double signed_area(const std::vector<Point>& poly) {
     return total / 2;
 }
 
+Point area_centroid(const std::vector<Point>& poly) {
+    double area = signed_area(poly);
+    double cx = 0.0, cz = 0.0;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        Point a = poly[i], b = poly[(i + 1) % poly.size()];
+        double cross = a.x * b.z - b.x * a.z;
+        cx += (a.x + b.x) * cross;
+        cz += (a.z + b.z) * cross;
+    }
+    return {cx / (6 * area), cz / (6 * area)};
+}
+
 namespace {
 
 int orient(Point a, Point b, Point c) {
@@ -129,6 +141,60 @@ std::vector<Point> parse_outline(const std::vector<Point>& outline) {
     if (area == 0) throw LayoutError("outline has no area");
     if (!std::isfinite(area)) throw LayoutError("outline is too large");
     return poly;
+}
+
+namespace {
+
+double cross(Point o, Point a, Point b) {
+    return (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+}
+
+}  // namespace
+
+std::vector<Point> convex_hull(const std::vector<Point>& points) {
+    auto before = [](Point p, Point q) { return p.x < q.x || (p.x == q.x && p.z < q.z); };
+    std::vector<Point> pts = points;
+    std::stable_sort(pts.begin(), pts.end(), before);  // Python: sorted(set(points))
+    pts.erase(std::unique(pts.begin(), pts.end(),
+                          [](Point p, Point q) { return p.x == q.x && p.z == q.z; }),
+              pts.end());
+    std::vector<Point> lower, upper;
+    for (Point p : pts) {
+        while (lower.size() >= 2 && cross(lower[lower.size() - 2], lower.back(), p) <= 0)
+            lower.pop_back();
+        lower.push_back(p);
+    }
+    for (auto p = pts.rbegin(); p != pts.rend(); ++p) {
+        while (upper.size() >= 2 && cross(upper[upper.size() - 2], upper.back(), *p) <= 0)
+            upper.pop_back();
+        upper.push_back(*p);
+    }
+    std::vector<Point> hull(lower.begin(), lower.end() - 1);
+    hull.insert(hull.end(), upper.begin(), upper.end() - 1);
+    return hull;
+}
+
+double grid_angle(const std::vector<Point>& poly) {
+    std::vector<Point> hull = convex_hull(poly);
+    std::vector<double> areas, angles;
+    for (std::size_t i = 0; i < hull.size(); ++i) {  // the rectangle lined up with each side
+        Point a = hull[i], b = hull[(i + 1) % hull.size()];
+        double length = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+        double ux = (b.x - a.x) / length, uz = (b.z - a.z) / length;
+        std::vector<double> along, across;
+        for (Point p : hull) {
+            along.push_back(p.x * ux + p.z * uz);
+            across.push_back(p.z * ux - p.x * uz);
+        }
+        areas.push_back((py_max(along) - py_min(along)) * (py_max(across) - py_min(across)));
+        angles.push_back(wrap_angle(degrees(std::atan2(uz, ux))));
+    }
+    double smallest = py_min(areas);
+    std::vector<double> ties;  // on a tie, the smallest angle wins
+    for (std::size_t i = 0; i < areas.size(); ++i) {
+        if (areas[i] <= smallest * (1 + 1e-9)) ties.push_back(angles[i]);
+    }
+    return py_min(ties);
 }
 
 }  // namespace citylayout
