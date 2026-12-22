@@ -1,4 +1,4 @@
-"""Shared by the Maya tests: is the city drawn as generate() says, and made-up images."""
+"""Shared by the Maya tests: is the city drawn as generate() says, and made-up images and assets."""
 
 import struct
 import zlib
@@ -27,10 +27,11 @@ def layout(city, params=None):
     )
 
 
-def assert_drawn(city, layout):
+def assert_drawn(city, layout, hidden=()):
+    """The city shows the layout's boxes, but for the `hidden` lots', and its street ground."""
     boxes = draw.boxes(city)
     shown = {lot_id for lot_id, node in boxes.items() if cmds.getAttr(f"{node}.visibility")}
-    assert shown == {box.lot_id for box in layout.boxes}
+    assert shown == {box.lot_id for box in layout.boxes} - set(hidden)
     for box in layout.boxes:
         node = boxes[box.lot_id]
         translate, rotate, scale = box_transform(box)
@@ -57,4 +58,35 @@ def png(path, rows):
     head = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0)
     body = chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + body)
+    return str(path)
+
+
+def usda(path, size, meters_per_unit=1.0, up_axis="Y"):
+    """A one-cube USD asset standing on its origin: size is (width x, depth, height) in the
+    asset's own units, the height along its up axis."""
+    width, depth, height = size
+    if up_axis == "Z":
+        translate, scale = (0, 0, height / 2), (width, depth, height)
+    else:
+        translate, scale = (0, height / 2, 0), (width, height, depth)
+    path.write_text(
+        f"""#usda 1.0
+(
+    defaultPrim = "Asset"
+    metersPerUnit = {meters_per_unit}
+    upAxis = "{up_axis}"
+)
+def Xform "Asset"
+{{
+    def Cube "Body"
+    {{
+        double size = 1
+        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+        double3 xformOp:translate = {translate}
+        float3 xformOp:scale = {scale}
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }}
+}}
+"""
+    )
     return str(path)

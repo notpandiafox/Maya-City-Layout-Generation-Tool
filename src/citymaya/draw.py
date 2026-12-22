@@ -95,8 +95,8 @@ def _ground(parent, blocks):
     _show(parent, bool(counts))
 
 
-def update(city, layout):
-    """Redraws the city's boxes and ground to show a layout."""
+def update(city, layout, hidden=frozenset()):
+    """Redraws the city's boxes and ground to show a layout, but for the `hidden` lots' boxes."""
     have = boxes(city)
     with _undo_off():
         cube = next(n for n in _children(city) if n not in have.values())
@@ -105,7 +105,7 @@ def update(city, layout):
                 have[box.lot_id] = _new_box(cube, box.lot_id)
     wanted = {box.lot_id: box for box in layout.boxes}
     for lot_id, node in have.items():
-        _show(node, lot_id in wanted)
+        _show(node, lot_id in wanted and lot_id not in hidden)
         if lot_id in wanted:
             _place(node, wanted[lot_id])
     _ground(_linked(city, "streets"), layout.blocks)

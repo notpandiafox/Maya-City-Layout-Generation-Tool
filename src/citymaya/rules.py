@@ -94,3 +94,12 @@ def combine_map(paint, image):
     if not paint or not image:
         return list(paint or image)
     return [max(-1.0, min(1.0, p + i)) for p, i in zip(paint, image, strict=True)]
+
+
+def asset_conversion(meters_per_unit, up_axis):
+    """The scale and X turn that show a USD asset at true size, standing on Y, in Maya.
+
+    mayaUSD shows a stage unit as a Maya centimeter whatever the asset says, so the scale is
+    the asset's meters per unit over a centimeter's. A Z-up asset turns -90 about X.
+    """
+    return meters_per_unit / 0.01, -90.0 if up_axis == "Z" else 0.0

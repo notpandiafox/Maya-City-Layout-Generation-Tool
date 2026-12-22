@@ -2,7 +2,7 @@
 
 from maya import cmds
 
-from citymaya import scene
+from citymaya import placements, scene
 from citymaya.rules import CityError
 
 WINDOW = "cityLayoutWindow"
@@ -44,6 +44,39 @@ def _load_map_image():
     return []
 
 
+def _asset_file(caption):
+    """A USD file picked in a dialog, or None when cancelled."""
+    path = cmds.fileDialog2(
+        fileMode=1,
+        caption=caption,
+        fileFilter="USD (*.usd *.usda *.usdc *.usdz);;All files (*.*)",
+    )
+    return path[0] if path else None
+
+
+def _swap():
+    city = _the_city()
+    selected = cmds.ls(selection=True, long=True)
+    placements.selected_lots(city, selected)  # refuse before asking for a file
+    asset = _asset_file("Swap boxes for a USD asset")
+    if asset:
+        placements.swap(city, selected, asset)
+    return []
+
+
+def _place():
+    city = _the_city()
+    asset = _asset_file("Place a USD asset")
+    if asset:
+        placements.place(city, asset)
+    return []
+
+
+def _remove():
+    placements.remove(cmds.ls(selection=True, long=True))
+    return []
+
+
 def _button(action):
     """A button's command: runs the action and shows its warnings, or why it was refused."""
 
@@ -64,6 +97,9 @@ BUTTONS = [
     ("Add center", _button(_add_center)),
     ("Paint ground", _button(_paint_ground)),
     ("Load map image", _button(_load_map_image)),
+    ("Swap", _button(_swap)),
+    ("Place", _button(_place)),
+    ("Remove", _button(_remove)),
 ]
 
 

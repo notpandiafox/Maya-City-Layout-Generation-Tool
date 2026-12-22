@@ -28,6 +28,7 @@ omit = [
     "src/citymaya/ui.py",
     "tools/regenerate.py",
     "src/citymaya/live.py",
+    "src/citymaya/placements.py",
 ]
 
 [tool.coverage.report]

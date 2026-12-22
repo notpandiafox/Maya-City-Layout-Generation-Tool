@@ -7,6 +7,7 @@ from helpers import rotate
 
 from citylayout import Box, generate
 from citymaya.rules import (
+    asset_conversion,
     box_transform,
     combine_map,
     ground_faces,
@@ -135,3 +136,16 @@ def test_a_one_pixel_image_covers_the_whole_grid():
 )
 def test_paint_and_image_add_clamped_to_plus_minus_one(paint, image, values):
     assert combine_map(paint, image) == pytest.approx(values)
+
+
+@pytest.mark.parametrize(
+    ("meters_per_unit", "up_axis", "conversion"),
+    [
+        (0.01, "Y", (1.0, 0.0)),  # mayaUSD shows a stage unit as a Maya centimeter
+        (1.0, "Y", (100.0, 0.0)),
+        (0.01, "Z", (1.0, -90.0)),  # -90 about X stands +Z up on +Y
+        (0.3048, "Z", (30.48, -90.0)),
+    ],
+)
+def test_an_asset_is_converted_from_its_units_and_up_axis(meters_per_unit, up_axis, conversion):
+    assert asset_conversion(meters_per_unit, up_axis) == pytest.approx(conversion)

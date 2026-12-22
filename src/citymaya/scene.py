@@ -186,8 +186,22 @@ def redraw(city):
     Raises CityError on bad input, leaving the last good city as it is.
     """
     layout = _layout(city, cmds.getAttr(f"{city}.grid_angle"))
-    draw.update(city, layout)
+    draw.update(city, layout, _hidden(city))
     return _too_small(layout)
+
+
+def layout(city):
+    """The layout the city shows: generate() on its inputs, at its stored grid angle."""
+    return _layout(city, cmds.getAttr(f"{city}.grid_angle"))
+
+
+def _hidden(city):
+    """Lots whose boxes an unlocked placement stands in for (spec req 11)."""
+    lots = set()
+    for placement in cmds.listConnections(f"{city}.placements", destination=False) or []:
+        if not cmds.getAttr(f"{placement}.locked"):
+            lots.update(cmds.getAttr(f"{placement}.lotIds") or [])
+    return lots
 
 
 def refit_grid(city):

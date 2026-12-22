@@ -2,8 +2,9 @@
 
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
 
-With a paint ground and a map image, alternately moves a center and paints a stroke, then times
-the update live update runs for it, map included. Exits with 1 if the median of 30 updates is
+With a paint ground, a map image and 20 boxes swapped for bench/box.usda, alternately moves a
+center and paints a stroke, then times the update live update runs for it, map and placements
+included. Exits with 1 if the median of 30 updates is
 100 ms or more. Headless, so viewport drawing isn't counted.
 """
 
@@ -36,7 +37,7 @@ RUNS = 30
 def main():
     cmds.loadPlugin("cityLayoutPlugin")
     from citylayout import generate
-    from citymaya import draw, live, scene
+    from citymaya import draw, live, placements, scene
 
     cmds.currentUnit(linear="m")
     points = [(x, 0.0, z) for x, z in OUTLINE]
@@ -57,6 +58,10 @@ def main():
         scene.load_map_image(city, os.path.join(folder, "map.png"))
     vertices = cmds.polyEvaluate(ground, vertex=True)
     live.tick()
+    tallest = sorted(scene.layout(city).boxes, key=lambda box: -box.height)[:20]
+    boxes = draw.boxes(city)
+    placements.swap(city, [boxes[box.lot_id] for box in tallest], str(ROOT / "bench" / "box.usda"))
+    live.tick()
     times = []
     for run in range(RUNS):
         if run % 2:  # a stroke: a band of 200 vertices, lighter or darker each time
@@ -73,7 +78,8 @@ def main():
     lots = len(generate(scene.outline(city), scene.centers(city), angle=angle).lots)
     shown = sum(cmds.getAttr(f"{node}.visibility") for node in draw.boxes(city).values())
     median = statistics.median(times)
-    print(f"{lots} lots, {shown} boxes shown, {vertices} paint vertices")
+    placed = len(placements.find(city))
+    print(f"{lots} lots, {shown} boxes shown, {vertices} paint vertices, {placed} placements")
     print(f"median {median:.1f} ms, fastest {min(times):.1f} ms, slowest {max(times):.1f} ms")
     if lots < 500:
         print(f"FAIL: only {lots} lots, the check needs at least 500")

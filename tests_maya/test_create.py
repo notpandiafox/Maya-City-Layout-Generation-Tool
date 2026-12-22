@@ -1,13 +1,13 @@
 """M2: Create city, Add center and the window's actions."""
 
 import pytest
-from drawn import png
+from drawn import png, usda
 from maya import cmds
 from maya.api import OpenMaya as om
 
 from citylayout import generate
 from citylayout.geometry import area_centroid, parse_outline
-from citymaya import draw, scene, ui
+from citymaya import draw, live, placements, scene, ui
 from citymaya.rules import CityError, box_transform, sample_params
 
 
@@ -136,11 +136,17 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
         "Add center",
         "Paint ground",
         "Load map image",
+        "Swap",
+        "Place",
+        "Remove",
     ]
     actions = dict(ui.BUTTONS)
     monkeypatch.setattr(cmds, "fileDialog2", lambda **_: None)  # cancelled
     actions["Add center"]()  # no city yet: a warning, no error
     actions["Load map image"]()
+    actions["Swap"]()
+    actions["Place"]()
+    actions["Remove"]()  # nothing selected: a warning
     actions["Refit grid"]()
     actions["Paint ground"]()
     cmds.select(_circle(5.0))
@@ -160,6 +166,26 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [image])
     actions["Load map image"]()
     assert cmds.getAttr(f"{city}.map_image") == image
+    cmds.setAttr(f"{city}.block_size", 2.0)  # the 5 m city gets boxes to swap
+    cmds.setAttr(f"{city}.street_width", 0.4)
+    cmds.setAttr(f"{city}.gap", 0.1)
+    live.tick()
+    box = next(iter(draw.boxes(city).values()))
+    cmds.select(box)
+    actions["Swap"]()  # the dialog still gives the PNG: not a USD asset, a warning
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: None)
+    actions["Swap"]()
+    actions["Place"]()
+    assert placements.find(city) == []
+    asset = usda(tmp_path / "asset.usda", (1, 1, 1))
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [asset])
+    cmds.select(box)
+    actions["Swap"]()
+    (swapped,) = placements.find(city)
+    actions["Remove"]()  # the swap left its placement selected
+    assert placements.find(city) == []
+    actions["Place"]()
+    assert cmds.getAttr(f"{placements.find(city)[0]}.asset") == asset
     cmds.select(clear=True)
     actions["Create city"]()  # nothing selected: a warning, no error
 
