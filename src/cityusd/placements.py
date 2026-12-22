@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
+from citylayout.footprint import asset_extent, covered, footprint
 from cityusd.layout import frame_center, frame_name
 from cityusd.model import Placement
 from cityusd.stage import city_layer, prim_names
@@ -31,6 +32,20 @@ def _conversion(asset, meters_per_unit):
         raise ValueError(f"the asset {asset} has no defaultPrim for the city to reference")
     scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
     return scale, UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z
+
+
+def covers(placement, boxes, meters_per_unit=1.0):
+    """Lot ids of the boxes the placement's asset stands over, by the Maya tool's own rule
+    (citylayout.footprint), with its footprint from the asset's bounding box."""
+    scale, z_up = _conversion(placement.asset, meters_per_unit)
+    stage = Usd.Stage.Open(str(placement.asset))  # loaded: payloads count toward its bound
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
+    bound = cache.ComputeWorldBound(stage.GetPseudoRoot()).ComputeAlignedRange()
+    if bound.IsEmpty():
+        return []
+    extent = asset_extent(bound.min, bound.max, "Z" if z_up else "Y", scale)
+    x, _, z = placement.translate
+    return covered(footprint(extent, (x, z), placement.rotate_y), boxes)
 
 
 def _on_frame(placement, layout):
