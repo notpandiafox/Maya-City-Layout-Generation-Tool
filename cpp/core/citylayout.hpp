@@ -46,12 +46,20 @@ using Quad = std::array<Point, 4>;  // counter-clockwise in (x, z)
 struct Lot {
     std::string id;
     Quad corners;
+    double influence = 0.0;
+};
+
+struct Box {
+    std::string lot_id;
+    Point center;
+    double width, depth, angle, height;
 };
 
 struct Layout {
     double angle;
     std::vector<Quad> blocks;
     std::vector<Lot> lots;
+    std::vector<Box> boxes;
 };
 
 // The city layout for a closed outline. Throws LayoutError on bad input. No angle: the smallest
@@ -86,6 +94,7 @@ double radians(double degrees);
 double degrees(double radians);
 double wrap_angle(double degrees);  // into [0, 90)
 double signed_area(const std::vector<Point>& poly);
+Point area_centroid(const std::vector<Point>& poly);
 double tolerance(const std::vector<Point>& points);
 bool segments_intersect(Point a, Point b, Point c, Point d);
 bool has_self_crossing(const std::vector<Point>& poly);
@@ -96,6 +105,12 @@ double grid_angle(const std::vector<Point>& poly);
 // lots: blocks holding at least one lot, and every lot fully inside.
 std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Point>& outline,
                                                           double angle, const Params& params);
+
+// influence
+double sample_map(const PaintedMap& painted_map, Point point);  // bilinear, 0 outside its grid
+double falloff(double distance, double radius);  // 1 at a center, 0 at the radius and beyond
+double influence(Point point, const std::vector<Point>& centers, double radius,
+                 const std::optional<PaintedMap>& painted_map);
 
 // Python's max() and min(): the first of equals wins, and a nan only when it comes first.
 double py_max(const std::vector<double>& values);

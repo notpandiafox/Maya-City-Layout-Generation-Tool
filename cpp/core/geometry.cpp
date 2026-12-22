@@ -50,6 +50,18 @@ double signed_area(const std::vector<Point>& poly) {
     return total / 2;
 }
 
+Point area_centroid(const std::vector<Point>& poly) {
+    double area = signed_area(poly);
+    double cx = 0.0, cz = 0.0;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        Point a = poly[i], b = poly[(i + 1) % poly.size()];
+        double cross = a.x * b.z - b.x * a.z;
+        cx += (a.x + b.x) * cross;
+        cz += (a.z + b.z) * cross;
+    }
+    return {cx / (6 * area), cz / (6 * area)};
+}
+
 namespace {
 
 int orient(Point a, Point b, Point c) {

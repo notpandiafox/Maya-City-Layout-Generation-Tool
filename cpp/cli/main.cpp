@@ -36,7 +36,8 @@ std::string quad_text(const citylayout::Quad& quad) {
     return out + "]";
 }
 
-// The layout in the golden file's shape: {"angle", "blocks", "lots": [[id, corners], ...]}.
+// The layout in the golden file's shape: {"angle", "blocks", "lots": [[id, corners, influence],
+// ...], "boxes": [[lot id, center, width, depth, angle, height], ...]}.
 std::string layout_text(const citylayout::Layout& layout) {
     std::string out = "{\"angle\": " + number_text(layout.angle) + ", \"blocks\": [";
     for (std::size_t k = 0; k < layout.blocks.size(); ++k) {
@@ -45,7 +46,16 @@ std::string layout_text(const citylayout::Layout& layout) {
     out += "], \"lots\": [";
     for (std::size_t k = 0; k < layout.lots.size(); ++k) {
         out += (k ? ", [" : "[") + json::quote(layout.lots[k].id) + ", " +
-               quad_text(layout.lots[k].corners) + "]";
+               quad_text(layout.lots[k].corners) + ", " +
+               number_text(layout.lots[k].influence) + "]";
+    }
+    out += "], \"boxes\": [";
+    for (std::size_t k = 0; k < layout.boxes.size(); ++k) {
+        const citylayout::Box& b = layout.boxes[k];
+        out += (k ? ", [" : "[") + json::quote(b.lot_id) + ", [" + number_text(b.center.x) + ", " +
+               number_text(b.center.z) + "]";
+        for (double x : {b.width, b.depth, b.angle, b.height}) out += ", " + number_text(x);
+        out += "]";
     }
     return out + "]}";
 }
@@ -88,7 +98,8 @@ std::string generate(const std::string& line) {
         painted_map = citylayout::PaintedMap{point(m["origin"]), m["cell_size"].number(), {}};
         for (const auto& row : m["values"].items) {
             painted_map->values.emplace_back();
-            for (const auto& value : row.items) painted_map->values.back().push_back(value.number());
+            auto& values = painted_map->values.back();
+            for (const auto& value : row.items) values.push_back(value.number());
         }
     }
     std::optional<double> angle;

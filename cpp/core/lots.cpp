@@ -36,7 +36,8 @@ std::string num(std::int64_t k) { return k < 0 ? "m" + std::to_string(-k) : std:
 
 }  // namespace
 
-std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Point>& outline, double angle, const Params& params) {
+std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Point>& outline,
+                                                          double angle, const Params& params) {
     double c = std::cos(radians(angle)), s = std::sin(radians(angle));
     std::vector<Point> local;
     std::vector<double> xs, zs;
@@ -61,11 +62,12 @@ std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Poin
                          static_cast<std::int64_t>(std::floor((py_max(values) - half) / pitch))};
     };
     // Counted as floats before any loop, so a huge outline gives inf and still stops here.
-    double cells = ((py_max(xs) - py_min(xs)) / pitch + 2) * ((py_max(zs) - py_min(zs)) / pitch + 2) *
-                   n * n;
+    double cells = ((py_max(xs) - py_min(xs)) / pitch + 2) *
+                   ((py_max(zs) - py_min(zs)) / pitch + 2) * n * n;
     if (!(cells <= MAX_GRID_CELLS)) {
         throw LayoutError("the grid needs about " + fixed0(cells) +
-                          " lots, over the limit of 100000; raise block_size or shrink the outline");
+                          " lots, over the limit of 100000; "
+                          "raise block_size or shrink the outline");
     }
     auto [first_column, last_column] = block_range(xs);
     auto [first_row, last_row] = block_range(zs);
@@ -94,13 +96,15 @@ std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Poin
             std::sort(crossings.begin(), crossings.end());
             for (std::int64_t i = first_column; i <= last_column; ++i) {
                 for (std::int64_t a = 0; a < lots_per_side; ++a) {
-                    double x0 = static_cast<double>(i) * pitch + half + static_cast<double>(a) * size;
+                    double x0 =
+                        static_cast<double>(i) * pitch + half + static_cast<double>(a) * size;
                     double x1 = x0 + size;
                     bool cut = std::any_of(blocked.begin(), blocked.end(), [&](auto range) {
                         return range.first <= x1 + eps && range.second >= x0 - eps;
                     });
                     if (cut) continue;
-                    auto right = std::upper_bound(crossings.begin(), crossings.end(), (x0 + x1) / 2);
+                    auto right =
+                        std::upper_bound(crossings.begin(), crossings.end(), (x0 + x1) / 2);
                     if ((crossings.end() - right) % 2 == 0) continue;
                     lots.push_back({"lot_" + num(i) + "_" + num(j) + "_" + std::to_string(a) + "_" +
                                         std::to_string(b),

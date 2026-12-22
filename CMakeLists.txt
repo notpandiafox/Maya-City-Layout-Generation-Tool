@@ -22,7 +22,7 @@ if(CITYLAYOUT_COVERAGE)
 endif()
 
 add_library(citylayout_core STATIC
-  cpp/core/generator.cpp cpp/core/geometry.cpp cpp/core/lots.cpp cpp/core/model.cpp
+  cpp/core/generator.cpp cpp/core/geometry.cpp cpp/core/influence.cpp cpp/core/lots.cpp cpp/core/model.cpp
   cpp/core/rng.cpp)
 target_include_directories(citylayout_core PUBLIC cpp/core)
 
