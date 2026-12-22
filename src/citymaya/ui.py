@@ -2,7 +2,7 @@
 
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import export, placements, scene
 from citymaya.rules import CityError
 
 WINDOW = "cityLayoutWindow"
@@ -83,6 +83,17 @@ def _remove():
     return []
 
 
+def _export_usd():
+    city = _the_city()
+    export.check(city)  # refuse before asking for a folder
+    start = export.default_folder()
+    start.mkdir(parents=True, exist_ok=True)  # Maya's dialog opens elsewhere if it's missing
+    folder = cmds.fileDialog2(fileMode=3, caption="Export USD", startingDirectory=str(start))
+    if folder:
+        export.export(city, folder[0])
+    return []
+
+
 def _button(action):
     """A button's command: runs the action and shows its warnings, or why it was refused."""
 
@@ -109,6 +120,7 @@ BUTTONS = [
     ("Place", _button(_place)),
     ("Lock / Unlock", _button(_lock)),
     ("Remove", _button(_remove)),
+    ("Export USD", _button(_export_usd)),
 ]
 
 

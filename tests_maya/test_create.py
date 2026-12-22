@@ -144,6 +144,7 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
         "Place",
         "Lock / Unlock",
         "Remove",
+        "Export USD",
     ]
     actions = dict(ui.BUTTONS)
     monkeypatch.setattr(cmds, "fileDialog2", lambda **_: None)  # cancelled
