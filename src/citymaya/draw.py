@@ -11,7 +11,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from citylayout.geometry import ground_faces
-from citymaya.rules import box_transform, paint_plane
+from citymaya.rules import CityError, box_transform, paint_plane
 
 
 @contextmanager
@@ -32,8 +32,17 @@ def _show(node, visible):
     om.MFnDagNode(_path(node)).findPlug("visibility", False).setBool(visible)
 
 
+_DRAWN = {"boxes": "boxes group", "streets": "street ground"}
+
+
 def _linked(city, attribute):
-    return cmds.ls(cmds.listConnections(f"{city}.{attribute}", destination=False), long=True)[0]
+    linked = cmds.listConnections(f"{city}.{attribute}", destination=False)
+    if not linked:
+        raise CityError(
+            f"the city's {_DRAWN[attribute]} was deleted: undo the delete, or delete the city and "
+            "make it again"
+        )
+    return cmds.ls(linked, long=True)[0]
 
 
 def _children(city):
@@ -98,18 +107,25 @@ def _ground(parent, blocks):
 
 def update(city, layout, hidden=frozenset()):
     """Redraws the city's boxes and ground to show a layout, but for the `hidden` lots' boxes."""
+    streets = _linked(city, "streets")  # refuses a deleted one before anything changes
     have = boxes(city)
-    with _undo_off():
-        cube = next(n for n in _children(city) if n not in have.values())
-        for box in layout.boxes:
-            if box.lot_id not in have:
-                have[box.lot_id] = _new_box(cube, box.lot_id)
+    missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
+    if missing:
+        cube = next((n for n in _children(city) if n not in have.values()), None)
+        if cube is None:
+            raise CityError(
+                "the city's hidden cube cityBox was deleted: undo the delete, or delete the city "
+                "and make it again"
+            )
+        with _undo_off():
+            for lot_id in missing:
+                have[lot_id] = _new_box(cube, lot_id)
     wanted = {box.lot_id: box for box in layout.boxes}
     for lot_id, node in have.items():
         _show(node, lot_id in wanted and lot_id not in hidden)
         if lot_id in wanted:
             _place(node, wanted[lot_id])
-    _ground(_linked(city, "streets"), layout.blocks)
+    _ground(streets, layout.blocks)
 
 
 def create(city, layout):

@@ -3,9 +3,10 @@
 A placement is a transform under `cityPlacements`, linked to the city's `placements`. It holds
 `asset` (the USD file), `lotIds` (empty for a free placement), `locked`, `frame`: the lot
 frame (x, z, grid angle) it was last set from, which live update moves it with, and `extent`:
-the asset's bounding box along its own axes in scene units, (x0, x1, z0, z1, height). Its translate
-and rotateY are where it stands, and its scale stays 1. Under it, a locked transform converts the
-asset's units and up axis, over a mayaUSD stage shape showing the file.
+the asset's bounding box along its own axes in scene units, (x0, x1, z0, z1, height). Its
+translate and rotateY are where it stands; its scale, shear, rotateX and rotateZ are locked, as
+is the group's transform. Under it, a locked transform converts the asset's units and up axis,
+over a mayaUSD stage shape showing the file.
 """
 
 import re
@@ -43,11 +44,17 @@ def _conversion(asset):
     return (*asset_conversion(meters, up_axis), extent)
 
 
+def _lock(node, attributes):
+    for attribute in attributes:
+        cmds.setAttr(f"{node}.{attribute}", lock=True)
+
+
 def _group(city):
     linked = cmds.listConnections(f"{city}.placement_group", destination=False)
     if linked:
         return linked[0]
     group = cmds.createNode("transform", name="cityPlacements")
+    _lock(group, ("translate", "rotate", "scale", "shear"))
     cmds.connectAttr(f"{group}.message", f"{city}.placement_group")
     return group
 
@@ -69,12 +76,13 @@ def _new(city, asset, conversion, frame, lot_ids, locked):
     cmds.setAttr(f"{placement}.extent", conversion[2], type="doubleArray")
     cmds.setAttr(f"{placement}.translate", frame[0], 0, frame[1])
     cmds.setAttr(f"{placement}.rotateY", -frame[2])
+    # Footprints read only translate and rotateY, so nothing else may change.
+    _lock(placement, ("scale", "shear", "rotateX", "rotateZ"))
     scale, turn_x, _ = conversion
     units = cmds.createNode("transform", name=f"{name}Units", parent=placement)
     cmds.setAttr(f"{units}.scale", scale, scale, scale)
     cmds.setAttr(f"{units}.rotateX", turn_x)
-    for attribute in ("translate", "rotate", "scale"):
-        cmds.setAttr(f"{units}.{attribute}", lock=True)
+    _lock(units, ("translate", "rotate", "scale"))
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")

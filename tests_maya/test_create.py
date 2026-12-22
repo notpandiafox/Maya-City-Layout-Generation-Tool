@@ -69,7 +69,11 @@ def test_the_outline_is_read_in_scene_units(unit):
     radii = [(x * x + z * z) ** 0.5 for x, z in scene.outline(city)]
     assert len(radii) == 200
     assert max(radii) == pytest.approx(150.0, rel=0.02)
-    assert any("meters" in w for w in warnings) == (unit != "m")
+    cm = (
+        "the scene unit is cm; sizes are read in scene units and the defaults suit meters "
+        "(block_size 20 is 20 cm here)"
+    )
+    assert [w for w in warnings if "scene unit" in w] == ([] if unit == "m" else [cm])
 
 
 def test_ground_faces_point_up_in_maya(meters):

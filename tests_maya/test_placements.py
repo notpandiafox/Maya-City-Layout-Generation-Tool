@@ -59,6 +59,41 @@ def test_an_asset_comes_in_at_true_size_with_placement_scale_1(
     assert _size(placement) == pytest.approx([v * _meters() for v in TOWER], rel=1e-4)
 
 
+def _try(command, *args, **flags):
+    try:
+        command(*args, **flags)
+    except RuntimeError:
+        pass  # Maya refuses a locked channel
+
+
+@pytest.mark.parametrize("make", ["swap", "place"])
+def test_a_placement_moves_and_turns_but_never_scales_or_tilts(city, tower, make):
+    if make == "swap":
+        (placement,) = placements.swap(city, _tallest(city, 1)[1], tower)
+    else:
+        placement = placements.place(city, tower)
+    _try(cmds.scale, 2, 3, 4, placement)
+    _try(cmds.rotate, 30, 0, 40, placement)
+    for axes in ("XY", "XZ", "YZ"):
+        _try(cmds.setAttr, f"{placement}.shear{axes}", 0.5)
+    assert cmds.getAttr(f"{placement}.scale")[0] == (1, 1, 1)
+    assert cmds.getAttr(f"{placement}.shear")[0] == (0, 0, 0)
+    assert (cmds.getAttr(f"{placement}.rotateX"), cmds.getAttr(f"{placement}.rotateZ")) == (0, 0)
+    cmds.move(5, 0, 7, placement, absolute=True)
+    cmds.setAttr(f"{placement}.rotateY", 25)
+    assert cmds.getAttr(f"{placement}.translate")[0] == pytest.approx((5, 0, 7))
+    assert cmds.getAttr(f"{placement}.rotateY") == pytest.approx(25)
+
+
+def test_the_placements_group_never_moves(city, tower):
+    group = cmds.listRelatives(placements.place(city, tower), parent=True, fullPath=True)[0]
+    _try(cmds.move, 200, 0, 0, group, relative=True)
+    _try(cmds.rotate, 0, 45, 0, group)
+    _try(cmds.scale, 2, 2, 2, group)
+    identity = [1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    assert cmds.xform(group, query=True, matrix=True, worldSpace=True) == pytest.approx(identity)
+
+
 def test_swapping_several_boxes_puts_each_asset_on_its_lot_and_hides_the_boxes(city, tower):
     lot_ids, boxes = _tallest(city, 3)
     made = placements.swap(city, boxes, tower)
