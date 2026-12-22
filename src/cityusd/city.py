@@ -8,7 +8,7 @@ from pxr import Sdf
 from citylayout.model import Params
 from cityusd.layout import layout_layer
 from cityusd.lost import check_lots, on_lots
-from cityusd.placements import placements_layer
+from cityusd.placements import covers, placements_layer
 from cityusd.stage import ROOT, root_layer, write_files
 from cityusd.streets import streets_layer
 
@@ -19,13 +19,17 @@ def _write(folder, layers):
 
 def _layout(layout, params, placements, meters_per_unit):
     """layout.usda, after checking no placement loses its lots: a frame for each unlocked
-    building across several lots, and the boxes under unlocked lot placements hidden."""
+    building across several lots, the boxes under unlocked lot placements hidden, and those
+    locked and free placements stand over."""
     check_lots(layout, placements)
     hanging = on_lots(placements)
     rectangles = [p.lot_ids for p in hanging if len(p.lot_ids) > 1]
     # Worked out here from the records, never passed in, so an export and a regenerate always
-    # hide the same boxes. U8 adds the boxes locked and free placements overlap.
+    # hide the same boxes.
     hidden = {lot_id for p in hanging for lot_id in p.lot_ids}
+    for placement in placements:
+        if placement not in hanging:
+            hidden.update(covers(placement, layout.boxes, meters_per_unit))
     return layout_layer(layout, params, meters_per_unit, hidden, rectangles)
 
 

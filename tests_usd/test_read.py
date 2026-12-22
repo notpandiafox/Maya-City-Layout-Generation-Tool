@@ -54,7 +54,8 @@ def test_a_city_with_no_placements_reads_back_none(tmp_path):
 
 def test_boxes_under_unlocked_lot_placements_are_hidden(tmp_path):
     write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
-    # LOT is one of PAIR; both have boxes. The locked one hides nothing here (overlap is U8).
+    # LOT is one of PAIR; both have boxes. The locked one stands over PAIR too, and the free one
+    # is out of town (test_hiding has overlap on its own).
     assert {LOT, *PAIR} <= {box.lot_id for box in LAYOUT.boxes}
     assert _invisible(tmp_path) == sorted(box_id(lot_id) for lot_id in PAIR)
 
