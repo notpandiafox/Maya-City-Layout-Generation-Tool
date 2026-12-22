@@ -6,7 +6,7 @@ from maya import cmds
 
 from citylayout.geometry import area_centroid, parse_outline
 from citymaya import live, placements, scene
-from citymaya.rules import CityError
+from citymaya.rules import CityError, lot_numbers, lot_rectangle
 
 TOWER = (4.0, 2.0, 10.0)  # width, depth, height in meters
 
@@ -177,3 +177,53 @@ def test_placements_and_their_hiding_survive_save_and_reopen(city, tower, tmp_pa
     live.tick()
     assert sorted(cmds.getAttr(f"{p}.lotIds")[0] for p in placements.find(city)) == sorted(lot_ids)
     assert_drawn(city, layout(city), hidden=lot_ids)
+
+
+def _block_boxes(city, picks):
+    """Box nodes of one block whose lots (a, b) in `picks` all have boxes, and their lot ids."""
+    boxes = scene.draw.boxes(city)
+    by_numbers = {lot_numbers(b.lot_id): b.lot_id for b in layout(city).boxes}
+    for i, j, _, _ in by_numbers:
+        ids = [by_numbers.get((i, j, a, b)) for a, b in picks]
+        if all(ids):
+            return [boxes[lot_id] for lot_id in ids], ids
+    raise AssertionError(f"no block with boxes on {picks}")
+
+
+def test_one_building_over_two_boxes_is_one_asset_centered_between_them(city, tower):
+    plain = layout(city)
+    boxes, lot_ids = _block_boxes(city, [(0, 0), (1, 0)])
+    (placement,) = placements.swap(city, boxes, tower, one_building=True)
+    live.tick()
+    lots, (x, z), _, _ = lot_rectangle(lot_ids, plain)
+    assert sorted(cmds.getAttr(f"{placement}.lotIds")) == sorted(lot_ids) == list(lots)
+    assert cmds.getAttr(f"{placement}.translate")[0] == pytest.approx((x, 0, z))
+    assert cmds.getAttr(f"{placement}.rotateY") == pytest.approx(-plain.angle)
+    assert cmds.getAttr(f"{placement}.locked") is False
+    assert_drawn(city, plain, hidden=lot_ids)
+    cmds.undo()
+    live.tick()
+    assert placements.find(city) == []
+    assert_drawn(city, plain)
+
+
+def test_one_building_over_diagonal_boxes_hides_the_whole_rectangle(city, tower):
+    plain = layout(city)
+    boxes, picked = _block_boxes(city, [(0, 0), (1, 1)])
+    (placement,) = placements.swap(city, boxes, tower, one_building=True)
+    live.tick()
+    lots = cmds.getAttr(f"{placement}.lotIds")
+    assert len(lots) == 4 and set(picked) < set(lots)
+    assert_drawn(city, plain, hidden=lots)
+
+
+def test_one_building_across_a_street_is_refused(city, tower):
+    boxes = scene.draw.boxes(city)
+    by_numbers = {lot_numbers(b.lot_id): b.lot_id for b in layout(city).boxes}
+    (i, j, _, _), left = next(
+        (n, i) for n, i in by_numbers.items() if (n[0] + 1, *n[1:]) in by_numbers
+    )
+    right = by_numbers[(i + 1, j, *lot_numbers(left)[2:])]
+    with pytest.raises(CityError, match="street between blocks"):
+        placements.swap(city, [boxes[left], boxes[right]], tower, one_building=True)
+    assert placements.find(city) == []

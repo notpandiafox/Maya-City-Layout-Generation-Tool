@@ -60,7 +60,7 @@ def _swap():
     placements.selected_lots(city, selected)  # refuse before asking for a file
     asset = _asset_file("Swap boxes for a USD asset")
     if asset:
-        placements.swap(city, selected, asset)
+        placements.swap(city, selected, asset, one_building=options["one_building"])
     return []
 
 
@@ -91,6 +91,8 @@ def _button(action):
     return command
 
 
+options = {"one_building": False}  # the window's check box, kept here so tests can set it
+
 BUTTONS = [
     ("Create city", _button(lambda: scene.create_city(_selected_curve())[1])),
     ("Refit grid", _button(lambda: scene.refit_grid(_the_city()))),
@@ -111,4 +113,11 @@ def show():  # pragma: no cover  (needs Maya's GUI: checked through the Maya dri
     cmds.columnLayout(adjustableColumn=True, rowSpacing=4)
     for label, action in BUTTONS:
         cmds.button(f"cityLayout{label.title().replace(' ', '')}", label=label, command=action)
+        if label == "Swap":
+            cmds.checkBox(
+                "cityLayoutOneBuilding",
+                label="One building",
+                value=options["one_building"],
+                changeCommand=lambda on: options.update(one_building=bool(on)),
+            )
     cmds.showWindow(WINDOW)

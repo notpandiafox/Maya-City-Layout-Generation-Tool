@@ -184,6 +184,13 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     (swapped,) = placements.find(city)
     actions["Remove"]()  # the swap left its placement selected
     assert placements.find(city) == []
+    swaps = []
+    monkeypatch.setattr(placements, "swap", lambda *_, **options: swaps.append(options))
+    cmds.select(box)
+    actions["Swap"]()
+    monkeypatch.setitem(ui.options, "one_building", True)  # what the One building box sets
+    actions["Swap"]()
+    assert swaps == [{"one_building": False}, {"one_building": True}]
     actions["Place"]()
     assert cmds.getAttr(f"{placements.find(city)[0]}.asset") == asset
     cmds.select(clear=True)

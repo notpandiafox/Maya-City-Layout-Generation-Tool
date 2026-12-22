@@ -1,6 +1,7 @@
 """The Maya side's pure rules. No maya imports, so CI tests them."""
 
 import math
+import re
 
 
 class CityError(Exception):
@@ -88,3 +89,49 @@ def asset_conversion(meters_per_unit, up_axis):
     the asset's meters per unit over a centimeter's. A Z-up asset turns -90 about X.
     """
     return meters_per_unit / 0.01, -90.0 if up_axis == "Z" else 0.0
+
+
+_LOT_ID = re.compile(r"lot_(m?\d+)_(m?\d+)_(\d+)_(\d+)")
+
+
+def lot_numbers(lot_id):
+    """(block i, block j, lot a, lot b) from a generator lot id, lot_<i>_<j>_<a>_<b>, where an
+    "m" stands for a minus."""
+    match = _LOT_ID.fullmatch(lot_id)
+    if not match:
+        raise CityError(f"{lot_id} isn't a lot id (lot_<i>_<j>_<a>_<b>)")
+    return tuple(-int(n[1:]) if n[0] == "m" else int(n) for n in match.groups())
+
+
+def lot_rectangle(lot_ids, layout):
+    """The smallest rectangle of lots holding `lot_ids`, for one building across them.
+
+    Returns its lots in the layout (sorted; lots inside it with no box count, lots the outline
+    cut off don't), its center (x, z), and its width and depth along the grid. Refuses a lot not
+    in the layout, and lots in two blocks, naming the street between them.
+    """
+    by_id = {lot.id: lot for lot in layout.lots}
+    for lot_id in lot_ids:
+        if lot_id not in by_id:
+            raise CityError(f"{lot_id} isn't a lot of the city now")
+    numbers = {lot_id: lot_numbers(lot_id) for lot_id in by_id}
+    blocks = sorted({numbers[lot_id][:2] for lot_id in lot_ids})
+    if len(blocks) > 1:
+        raise CityError(
+            f"one building stays in one block, but these lots are across the street between "
+            f"blocks {blocks[0]} and {blocks[1]}: use Place for a building across a street"
+        )
+    picked = [numbers[lot_id][2:] for lot_id in lot_ids]
+    (a0, a1), (b0, b1) = ((min(v), max(v)) for v in zip(*picked, strict=True))
+    lots = sorted(
+        lot_id
+        for lot_id, (i, j, a, b) in numbers.items()
+        if (i, j) == blocks[0] and a0 <= a <= a1 and b0 <= b <= b1
+    )
+    c, s = math.cos(math.radians(layout.angle)), math.sin(math.radians(layout.angle))
+    corners = [corner for lot_id in lots for corner in by_id[lot_id].corners]
+    along = [x * c + z * s for x, z in corners]  # the grid's own x and z
+    across = [z * c - x * s for x, z in corners]
+    u, v = (min(along) + max(along)) / 2, (min(across) + max(across)) / 2
+    center = (u * c - v * s, u * s + v * c)
+    return tuple(lots), center, max(along) - min(along), max(across) - min(across)

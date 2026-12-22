@@ -13,7 +13,7 @@ from maya import cmds
 
 from citylayout.geometry import area_centroid, parse_outline
 from citymaya import draw, scene
-from citymaya.rules import CityError, asset_conversion
+from citymaya.rules import CityError, asset_conversion, lot_rectangle
 
 
 def _conversion(asset):
@@ -79,12 +79,22 @@ def selected_lots(city, nodes):
     return lot_ids
 
 
-def swap(city, nodes, asset):
+def swap(city, nodes, asset, one_building=False):
     """Each selected box becomes a placement of `asset`, centered on its lot and turned to the
-    grid, unlocked, as one undo step. Returns the placements, selected."""
+    grid, unlocked, as one undo step. Returns the placements, selected.
+
+    With `one_building`, the boxes get one placement together instead, centered on the smallest
+    rectangle of lots holding them (all in one block), and standing on all of its lots.
+    """
     lot_ids = selected_lots(city, nodes)
     conversion = _conversion(asset)
     drawn = scene.layout(city)
+    if one_building:
+        lots, center, _, _ = lot_rectangle(lot_ids, drawn)
+        with scene._one_undo_step("Swap"):
+            made = [_new(city, asset, conversion, center, -drawn.angle, lots, locked=False)]
+            cmds.select(made)
+        return made
     by_id = {box.lot_id: box for box in drawn.boxes}
     gone = [lot_id for lot_id in lot_ids if lot_id not in by_id]
     if gone:
