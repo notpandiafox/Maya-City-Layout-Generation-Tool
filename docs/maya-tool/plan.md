@@ -1,8 +1,9 @@
 # Plan: Maya tool
 
-> Implements [the Maya tool spec](spec.md). **Draft 2, approved.** Draft 2 adds M0 (a fixed
-> grid angle), a real center on Create city, and gaps found in review: `rotateY` sign, face
-> winding, `lotId` attributes, curve sampling and the task-list pointer.
+> Implements [the Maya tool spec](spec.md). **Draft 3, approved.** Draft 3 adds M11 and M12, fixes from
+> the review of the finished tool. Draft 2 added M0 (a fixed grid angle), a real center on
+> Create city, and gaps found in review: `rotateY` sign, face winding, `lotId` attributes,
+> curve sampling and the task-list pointer.
 
 ### 1. Measured first
 The spec flagged redraw as the likely speed limit. Measured in the Maya 2027 GUI, 530 lots,
@@ -137,6 +138,33 @@ warnings (a multi-lot swap is measured against its rectangle and tallest box).
 *Tests:* boxes return when the placement moves away; warnings fire just over the limit and not
 just under (the maths in CI, the wiring in `mayapy`).
 
+**M11. Locked asset transforms.** In `placements._new`, lock `scale`, `shear`, `rotateX` and
+`rotateZ` on the placement; in `placements._group`, lock the group's translate, rotate and
+scale. Translate and rotateY stay free, so the artist still moves and turns an asset, and
+`scene._follow` can still set them. Footprints read only translate and rotateY, so a scaled
+asset or a moved group hid the wrong boxes.
+*Tests (mayapy):* swapped and placed assets refuse each locked channel and still take translate
+and rotateY; the group refuses a move; one undo still reverses a swap.
+
+**M12. Clear errors for broken inputs.** Each of these goes through CityError, so live update
+and the buttons show a warning, never a raw Python error:
+- `draw._linked`: nothing linked raises "the city's {boxes group / street ground} was deleted:
+  undo the delete, or delete the city and make it again". `draw.update` reads both links before
+  changing anything.
+- `draw.update`: it looks for the hidden cube only when a box is missing, and if the cube is
+  gone, refuses naming `cityBox`. An edit that needs no new box still redraws.
+- `scene._paint`: a vertex count other than `map_columns × map_rows` raises "the paint ground's
+  mesh was changed (N vertices, the map grid has M): undo that edit, or delete the paint ground
+  and press Paint ground again".
+- `scene.create_city`: the unit warning reads "the scene unit is {unit}; sizes are read in scene
+  units and the defaults suit meters (block_size {default} is {default} {unit} here)", with the
+  default from `Params().block_size`.
+
+*Tests (mayapy):* deleting the cube, then an edit needing a new box, warns and undoing the
+delete recovers; an edit needing no new box still redraws; deleting `cityBoxes` or
+`cityStreets` warns; through `live.tick()` each shows as one warning. A smoothed paint ground
+warns, with and without an image. A cm scene's warning says "20 cm here".
+
 ### 5. Done when
 Every acceptance criterion in the spec has a passing test, the four feedback-loop commands, the
 `mayapy` tests and both benchmarks pass, CI is green, and a real drag has been seen updating.
@@ -148,3 +176,5 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
 - **Large ground planes** make painting reads slow. M5 times it on the benchmark outline.
 - **The lot id format is now an interface.** M8 parses it, so a change to it in the generator
   breaks multi-lot placements. A CI test pins the format from both sides.
+- **Scenes saved before M11** keep unlocked scale on their placements. There are no real users
+  yet, so they aren't migrated.
