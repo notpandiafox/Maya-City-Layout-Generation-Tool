@@ -82,14 +82,3 @@ def test_bad_input_gets_pythons_message(cli):
     assert None not in expected.values()  # every case is bad input in Python too
     answers = cli(BAD.values())
     assert {label: a.get("error") for label, a in zip(BAD, answers, strict=True)} == expected
-
-
-def test_good_input_gets_past_the_checks(cli):
-    """Until C4 lays out lots, a city that passes every check gets "not built"."""
-    good = [
-        as_json(SQUARE, [(50.0, 50.0)], painted_map=MAP, angle=-90.0),
-        as_json(SQUARE + [(1e-8, 1e-12)], angle=12.5),  # a closing point a hair past the start
-        as_json(SQUARE),
-    ]
-    assert all(python_error(city) is None for city in good)
-    assert [a["error"] for a in cli(good)] == ["not built"] * 3

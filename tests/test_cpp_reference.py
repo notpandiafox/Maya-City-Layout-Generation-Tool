@@ -6,50 +6,18 @@ To save a new golden layout on purpose, after a change that is meant to move the
 
 import ast
 import json
-import math
 import os
 from pathlib import Path
 
 import pytest
-from helpers import rotate
+from helpers import as_data, golden_city
 
-from citylayout import PaintedMap, Params, generate
+from citylayout import generate
 
 GOLDEN = Path(__file__).parent / "golden" / "layout.json"
 SOURCE = Path(__file__).parent.parent / "src" / "citylayout"
 # Python adds these up with extra precision; a plain C++ loop or std::hypot rounds differently.
 NOT_COPYABLE = {"sum", "math.dist", "math.hypot", "math.fsum"}
-
-
-def _city():
-    """A wobbly outline across the origin turned 20 degrees, two centers, a map and a seed."""
-    angles = [2 * math.pi * k / 40 for k in range(40)]
-    outline = [
-        (
-            (180 + 25 * math.sin(3 * t)) * math.cos(t) + 15,
-            (120 + 25 * math.sin(3 * t)) * math.sin(t),
-        )
-        for t in angles
-    ]
-    values = tuple(tuple(((5 * r + c) % 7 - 3) / 3 for c in range(5)) for r in range(5))
-    painted = PaintedMap((-150.0, -150.0), 60.0, values)
-    turned = rotate(outline, 20)
-    return generate(turned, ((20.0, 10.0), (-90.0, -30.0)), Params(seed=7), painted)
-
-
-def _as_data(layout):
-    return json.loads(
-        json.dumps(
-            {
-                "angle": layout.angle,
-                "blocks": layout.blocks,
-                "lots": [[lot.id, lot.corners, lot.influence] for lot in layout.lots],
-                "boxes": [
-                    [b.lot_id, b.center, b.width, b.depth, b.angle, b.height] for b in layout.boxes
-                ],
-            }
-        )
-    )
 
 
 def _numbers(data):
@@ -61,7 +29,7 @@ def _numbers(data):
 
 
 def test_the_city_matches_the_golden_layout():
-    actual = _as_data(_city())
+    actual = as_data(generate(*golden_city()))
     if os.environ.get("WRITE_GOLDEN"):
         GOLDEN.parent.mkdir(exist_ok=True)
         GOLDEN.write_text(json.dumps(actual, indent=1) + "\n", encoding="utf-8")

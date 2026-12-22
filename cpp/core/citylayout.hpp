@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -40,8 +41,22 @@ struct PaintedMap {
     std::vector<std::vector<double>> values;  // rows along z
 };
 
-// Checks the city, then refuses it: tasks C4-C5 lay it out.
-[[noreturn]] void generate(const std::vector<Point>& outline, const std::vector<Point>& centers,
+using Quad = std::array<Point, 4>;  // counter-clockwise in (x, z)
+
+struct Lot {
+    std::string id;
+    Quad corners;
+};
+
+struct Layout {
+    double angle;
+    std::vector<Quad> blocks;
+    std::vector<Lot> lots;
+};
+
+// The city layout for a closed outline. Throws LayoutError on bad input. No angle: the smallest
+// enclosing rectangle's.
+Layout generate(const std::vector<Point>& outline, const std::vector<Point>& centers,
                            const Params& params, const std::optional<PaintedMap>& painted_map,
                            std::optional<double> angle);
 
@@ -75,9 +90,12 @@ double tolerance(const std::vector<Point>& points);
 bool segments_intersect(Point a, Point b, Point c, Point d);
 bool has_self_crossing(const std::vector<Point>& poly);
 std::vector<Point> parse_outline(const std::vector<Point>& outline);
+std::vector<Point> convex_hull(const std::vector<Point>& points);
+double grid_angle(const std::vector<Point>& poly);
 
-// lots: checks the grid's size, then refuses: task C4 places the lots.
-[[noreturn]] void place_lots(const std::vector<Point>& outline, double angle, const Params& params);
+// lots: blocks holding at least one lot, and every lot fully inside.
+std::pair<std::vector<Quad>, std::vector<Lot>> place_lots(const std::vector<Point>& outline,
+                                                          double angle, const Params& params);
 
 // Python's max() and min(): the first of equals wins, and a nan only when it comes first.
 double py_max(const std::vector<double>& values);

@@ -4,6 +4,7 @@
 //   draws <seed> <lot id>   the lot's first two random draws
 //   repr <x>                x as Python's repr() writes it
 //   wrap <x>, radians <x>, degrees <x>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -20,6 +21,33 @@ std::string hex(double x) {
     char buffer[64];
     std::snprintf(buffer, sizeof buffer, "%a", x);
     return buffer;
+}
+
+std::string number_text(double x) {  // the shortest text Python's json reads back as x
+    char buffer[32];
+    return std::string(buffer, std::to_chars(buffer, buffer + sizeof buffer, x).ptr);
+}
+
+std::string quad_text(const citylayout::Quad& quad) {
+    std::string out = "[";
+    for (const auto& p : quad) {
+        out += (out.size() > 1 ? ", [" : "[") + number_text(p.x) + ", " + number_text(p.z) + "]";
+    }
+    return out + "]";
+}
+
+// The layout in the golden file's shape: {"angle", "blocks", "lots": [[id, corners], ...]}.
+std::string layout_text(const citylayout::Layout& layout) {
+    std::string out = "{\"angle\": " + number_text(layout.angle) + ", \"blocks\": [";
+    for (std::size_t k = 0; k < layout.blocks.size(); ++k) {
+        out += (k ? ", " : "") + quad_text(layout.blocks[k]);
+    }
+    out += "], \"lots\": [";
+    for (std::size_t k = 0; k < layout.lots.size(); ++k) {
+        out += (k ? ", [" : "[") + json::quote(layout.lots[k].id) + ", " +
+               quad_text(layout.lots[k].corners) + "]";
+    }
+    return out + "]}";
 }
 
 double number(const std::string& text) { return std::strtod(text.c_str(), nullptr); }
@@ -66,8 +94,8 @@ std::string generate(const std::string& line) {
     std::optional<double> angle;
     if (city["angle"].kind != json::Value::Null) angle = city["angle"].number();
     try {
-        citylayout::generate(points(city["outline"]), points(city["centers"]), params, painted_map,
-                             angle);
+        return layout_text(citylayout::generate(points(city["outline"]), points(city["centers"]),
+                                                params, painted_map, angle));
     } catch (const citylayout::LayoutError& error) {
         return "{\"error\": " + json::quote(error.what()) + "}";
     }

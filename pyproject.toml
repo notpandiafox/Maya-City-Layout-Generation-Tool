@@ -14,7 +14,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]  # tests_cpp shares tests/helpers.py
 
 [tool.coverage.run]
 branch = true
