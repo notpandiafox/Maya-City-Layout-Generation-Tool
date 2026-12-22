@@ -152,3 +152,21 @@ def test_a_regenerate_of_a_folder_never_exported_writes_nothing(tmp_path):
     with pytest.raises(FileNotFoundError, match="placements.usda"):
         write_layout(tmp_path, LAYOUT, PARAMS)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_placements_only_add_to_frames_the_layout_defines(tmp_path):
+    """USD spec rule 8: the frames in placements.usda are `over`, so a placement whose frame
+    is gone isn't drawn at its offset as if that were a world position."""
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
+    layer = Sdf.Layer.FindOrOpen(str(tmp_path / "placements.usda"))
+    for path in ("/City/Lots", f"/City/Lots/{LOT}", "/City/Lots/lot_1_1_0_0__lot_1_1_1_0"):
+        assert layer.GetPrimAtPath(path).specifier == Sdf.SpecifierOver
+    alone = Usd.Stage.Open(layer)
+    assert [prim.GetName() for prim in alone.Traverse()] == ["City", "Placements", "locked", "free"]
+
+
+def test_a_regenerate_puts_back_a_frame_the_layout_lost(tmp_path):
+    write_city(tmp_path, LAYOUT, PARAMS, PLACEMENTS)
+    write_layout(tmp_path, LAYOUT, PARAMS)  # a layout.usda without the wide building's frame
+    write_layout(tmp_path, LAYOUT, PARAMS, read_placements(tmp_path))
+    _same(read_placements(tmp_path), PLACEMENTS)

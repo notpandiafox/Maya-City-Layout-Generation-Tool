@@ -51,6 +51,11 @@ def placements_layer(placements, layout, folder, meters_per_unit=1.0):
         spec = layer.GetPrimAtPath(path)
         spec.referenceList.Prepend(Sdf.Reference(_asset_path(placement.asset, folder)))
         spec.instanceable = True
+    # Frames only add to what layout.usda defines (rule 8): defining them here would draw a
+    # placement whose frame is gone at its offset, as if that were a world position.
+    lots = layer.GetPrimAtPath("/City/Lots")
+    for frame in [lots, *lots.nameChildren] if lots else []:
+        frame.specifier = Sdf.SpecifierOver
     return layer
 
 
@@ -62,7 +67,6 @@ def _author(stage, placements, layout, meters_per_unit):
             parent, local, turn = "/City/Placements", placement.translate, placement.rotate_y
         else:
             parent, local, turn = _on_frame(placement, layout)
-            stage.OverridePrim(parent)
         xform = UsdGeom.Xform.Define(stage, f"{parent}/{name}")
         prim = xform.GetPrim()
         references.append((prim.GetPath(), placement))
@@ -93,9 +97,10 @@ def read_placements(folder):
     stage = Usd.Stage.Open(root)
     angle = stage.GetPrimAtPath("/City").GetCustomData()["city"]["gridAngle"]
     world = UsdGeom.XformCache()
+    every = Usd.PrimAllPrimsPredicate  # with frames layout.usda lost: the regenerate restores them
     prims = list(stage.GetPrimAtPath("/City/Placements").GetChildren())
-    prims += [prim for frame in stage.GetPrimAtPath("/City/Lots").GetChildren() for prim in
-              frame.GetChildren()]  # fmt: skip
+    prims += [prim for frame in stage.GetPrimAtPath("/City/Lots").GetFilteredChildren(every)
+              for prim in frame.GetFilteredChildren(every)]  # fmt: skip
     records = []
     for prim in prims:
         try:  # placements.usda may be hand-edited (USD spec, flagged concern 2)
