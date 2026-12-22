@@ -5,7 +5,7 @@ import math
 import os
 from pathlib import Path
 
-from pxr import Gf, Sdf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, Vt
 
 from citylayout.footprint import asset_extent, covered, footprint
 from cityusd.layout import frame_center, frame_name
@@ -27,7 +27,10 @@ def _conversion(asset, meters_per_unit):
     """The asset's own units over the city's, and whether it stands on Z."""
     if not Path(asset).is_file():
         raise FileNotFoundError(f"the asset {asset} doesn't exist")
-    stage = Usd.Stage.Open(str(asset), Usd.Stage.LoadNone)
+    try:
+        stage = Usd.Stage.Open(str(asset), Usd.Stage.LoadNone)
+    except Tf.ErrorException:  # not an OSError or ValueError: callers would show a traceback
+        raise ValueError(f"USD can't read the asset {asset}") from None
     if not stage.GetDefaultPrim():  # what the reference points at (rule 9)
         raise ValueError(f"the asset {asset} has no defaultPrim for the city to reference")
     scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
