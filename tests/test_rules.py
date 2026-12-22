@@ -10,7 +10,9 @@ from citymaya.rules import (
     asset_conversion,
     box_transform,
     combine_map,
+    fit_warnings,
     follow,
+    leaves,
     lost_lots,
     paint_grid,
     paint_plane,
@@ -160,3 +162,51 @@ def test_lost_lots_names_each_placement_with_only_its_missing_lots():
     placed = [("a", ["l1"]), ("b", ["l2", "l3", "l4"]), ("free", [])]
     assert lost_lots(placed, {"l1", "l3"}) == [("b", ["l2", "l4"])]
     assert lost_lots(placed, {"l1", "l2", "l3", "l4"}) == []
+
+
+@pytest.mark.parametrize(
+    ("size", "off"),
+    [
+        ((12.49, 7.51, 20.0), []),  # 24.9% over and under: inside fit_tolerance 25%
+        ((12.51, 8.0, 20.0), ["width"]),
+        ((10.0, 7.49, 20.0), ["depth"]),
+        ((10.0, 8.0, 25.1), ["height"]),
+        ((5.0, 16.0, 40.0), ["width", "depth", "height"]),
+    ],
+)
+def test_fit_warns_just_over_fit_tolerance_and_not_just_under(size, off):
+    warnings = fit_warnings("hall", size, (10.0, 10.0, 20.0), 0.25, ("the box",) * 3)
+    assert [w.split()[1] for w in warnings] == off
+    assert all(w.startswith("hall's ") and "the box's" in w and "25%" in w for w in warnings)
+
+
+SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+
+
+def _rect(x0, x1, z0, z1):
+    return [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+
+
+@pytest.mark.parametrize(
+    ("corners", "out"),
+    [
+        (_rect(2.0, 9.999, 2.0, 8.0), False),
+        (_rect(2.0, 10.001, 2.0, 8.0), True),
+        (_rect(-5.0, -1.0, 2.0, 8.0), True),
+        (_rect(-1.0, 11.0, -1.0, 11.0), True),  # all around it
+        (_rect(4.0, 10.0, 2.0, 8.0), False),  # flush with its edge
+        (_rect(-1.0, 11.0, 4.0, 6.0), True),  # through it, both ends out
+    ],
+)
+def test_a_footprint_leaves_a_polygon_just_over_its_edge(corners, out):
+    assert leaves(corners, SQUARE) is out
+
+
+def test_a_footprint_leaves_a_polygon_lying_wholly_inside_it():
+    assert leaves(_rect(-1.0, 11.0, -1.0, 11.0), [(4, 4), (6, 4), (5, 6)]) is True
+
+
+def test_a_footprint_leaves_a_polygon_a_thin_slit_cuts_through():
+    """No corner is outside and no polygon corner is inside, but its edges cross the slit."""
+    slit = [(0, 0), (10, 0), (10, 10), (5.01, 10), (5.01, -5), (4.99, -5), (4.99, 10), (0, 10)]
+    assert leaves(_rect(1.0, 9.0, 4.0, 6.0), slit) is True

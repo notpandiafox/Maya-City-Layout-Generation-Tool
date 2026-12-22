@@ -104,7 +104,7 @@ def test_one_undo_reverses_a_swap_and_redo_brings_it_back(city, tower):
 
 
 def test_place_adds_a_free_locked_placement_that_hides_no_box(city, tmp_path):
-    asset = usda(tmp_path / "1st tower.usda", TOWER)
+    asset = usda(tmp_path / "1st tower.usda", TOWER, 1 / _meters())  # TOWER in scene units
     placement = placements.place(city, asset)
     live.tick()
     assert placement.split("|")[-1] == "_1st_tower"  # named after the file, made a valid name
@@ -118,12 +118,13 @@ def test_place_adds_a_free_locked_placement_that_hides_no_box(city, tmp_path):
     assert placements.find(city) == []
 
 
-def test_a_locked_lot_placement_leaves_its_box_to_m10(city, tower):
+def test_a_locked_lot_placement_hides_the_box_it_stands_over(city, tmp_path):
     lot_ids, boxes = _tallest(city, 1)
-    (placement,) = placements.swap(city, boxes, tower)
+    small = usda(tmp_path / "small.usda", TOWER, 1 / _meters())  # TOWER in scene units
+    (placement,) = placements.swap(city, boxes, small)
     cmds.setAttr(f"{placement}.locked", True)
     live.tick()
-    assert_drawn(city, layout(city))
+    assert_drawn(city, layout(city), hidden=lot_ids)  # by overlap now, as M10 adds
 
 
 @pytest.mark.parametrize(

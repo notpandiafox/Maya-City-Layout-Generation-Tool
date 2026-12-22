@@ -23,7 +23,9 @@ def city(request):
 
 @pytest.fixture
 def asset(tmp_path):
-    return usda(tmp_path / "hall.usda", (8.0, 8.0, 20.0))
+    """8 x 8 x 20 scene units, in proportion to the city in a meters or centimeters scene."""
+    unit = 1.0 if cmds.currentUnit(query=True, linear=True) == "m" else 0.01
+    return usda(tmp_path / "hall.usda", (8.0, 8.0, 20.0), unit)
 
 
 def _near_middle(city, picks):
@@ -86,7 +88,6 @@ def test_a_locked_placement_never_moves_and_unlocking_leaves_it_where_it_is(city
     where = _where(placement)
     _turn_grid(city, 5)
     assert _where(placement) == pytest.approx(where)
-    assert_drawn(city, layout(city))  # a locked one hides no box until M10
     assert placements.toggle_lock([placement]) is False
     live.tick()
     assert _where(placement) == pytest.approx(where)
