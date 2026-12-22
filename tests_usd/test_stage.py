@@ -1,5 +1,8 @@
 """U2: stage settings, the root file, safe writes and prim names (USD spec rules 1, 2, 13, 18)."""
 
+import os
+from pathlib import Path
+
 import pytest
 from pxr import Kind, Sdf, Usd, UsdGeom
 
@@ -81,3 +84,37 @@ def test_a_write_makes_its_folder(tmp_path):
 def test_prim_names_are_valid_and_unique(names, expected):
     assert prim_names(names) == expected
     assert all(Sdf.Path.IsValidIdentifier(name) for name in expected)
+
+
+def _recording_replace(monkeypatch, fail_on=None):
+    """os.replace in cityusd.stage, recording each target and failing on one, as a file held
+    open by usdview or Maya does on Windows."""
+    done, real = [], os.replace
+
+    def replace(source, target):
+        if Path(target).name == fail_on:
+            raise PermissionError(13, "in use", str(target))
+        real(source, target)
+        done.append(Path(target).name)
+
+    monkeypatch.setattr(os, "replace", replace)
+    return done
+
+
+def test_generated_layers_are_renamed_first_and_the_artists_file_and_root_last(
+    tmp_path, monkeypatch
+):
+    done = _recording_replace(monkeypatch)
+    write_city(tmp_path, EMPTY)
+    assert done == ["layout.usda", "streets.usda", "placements.usda", ROOT]
+
+
+def test_a_rename_that_fails_leaves_no_temporary_files(tmp_path, monkeypatch):
+    write_city(tmp_path, EMPTY)
+    old = (tmp_path / "placements.usda").read_bytes()
+    done = _recording_replace(monkeypatch, fail_on="placements.usda")
+    with pytest.raises(PermissionError):
+        write_city(tmp_path, EMPTY, meters_per_unit=0.01)
+    assert done == ["layout.usda", "streets.usda"]
+    assert (tmp_path / "placements.usda").read_bytes() == old
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted([ROOT, *LAYERS])

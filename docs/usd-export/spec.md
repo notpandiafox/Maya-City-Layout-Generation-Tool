@@ -82,8 +82,10 @@ city.usda          root: sublayers the three below, strongest first
 17. **Lost lot:** if a lot or rectangle an unlocked placement hangs under no longer exists, it
     writes nothing, exits with 1 and names the placements and lots. Without this, USD would drop
     the placement silently.
-18. Files are written to temporary names and renamed at the end, so a failure leaves the old
-    city whole.
+18. Files are written to temporary names and renamed at the end, so a failure while writing
+    leaves the old city whole and no temporary file behind. The renames go generated layers
+    first, `placements.usda` and `city.usda` last: if one fails (a file held open, on Windows),
+    the city is a newer layout under the old placements, which the next regenerate repairs.
 
 ### Non-functional
 - `pxr` as shipped with mayaUSD (USD 0.25.11). No other dependency.

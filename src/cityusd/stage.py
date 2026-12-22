@@ -42,7 +42,13 @@ def city_layer(name, meters_per_unit=1.0):
 
 
 def write_files(folder, contents):
-    """Write {file name: text} into folder. If any file can't be written, none is replaced."""
+    """Write {file name: text} into folder, renaming them into place in the order given. If any
+    file can't be written, none is replaced, and no temporary file is left behind.
+
+    The writers give the generated layers first and placements.usda and city.usda last: a
+    rename that fails part-way then leaves a newer layout under the old placements, which the
+    next regenerate repairs, never new placements over a layout that lacks their frames.
+    """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     written = []
@@ -55,9 +61,14 @@ def write_files(folder, contents):
         for tmp in written:
             tmp.unlink()
         raise
-    # shortcut: each rename is atomic, the set isn't; a crash between renames mixes old and new.
-    for tmp in written:
-        os.replace(tmp, tmp.with_suffix(""))
+    # shortcut: each rename is atomic, the set isn't (see above); a folder swap would make it so.
+    for done, tmp in enumerate(written):
+        try:
+            os.replace(tmp, tmp.with_suffix(""))
+        except OSError:  # such as a file held open by usdview or Maya on Windows
+            for rest in written[done:]:
+                rest.unlink()
+            raise
 
 
 def prim_names(names):

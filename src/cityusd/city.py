@@ -30,14 +30,13 @@ def _layout(layout, params, placements, meters_per_unit, hidden):
 def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
     """Write city.usda and all three layers. `hidden` lot ids get invisible boxes. Raises
     LostLot, writing nothing, if an unlocked placement's lots aren't in the layout."""
-    layout_usda = _layout(layout, params, placements, meters_per_unit, hidden)  # checks first
-    _write(
+    _write(  # in the order write_files() renames them: see there
         folder,
         {
-            ROOT: root_layer(meters_per_unit),
-            "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
+            "layout.usda": _layout(layout, params, placements, meters_per_unit, hidden),
             "streets.usda": streets_layer(layout, meters_per_unit),
-            "layout.usda": layout_usda,
+            "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
+            ROOT: root_layer(meters_per_unit),
         },
     )
 
