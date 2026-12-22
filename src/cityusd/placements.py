@@ -43,7 +43,8 @@ def covers(placement, boxes, meters_per_unit=1.0):
     scale, z_up = _conversion(placement.asset, meters_per_unit)
     stage = Usd.Stage.Open(str(placement.asset))  # loaded: payloads count toward its bound
     cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
-    bound = cache.ComputeWorldBound(stage.GetPseudoRoot()).ComputeAlignedRange()
+    # What the reference brings in: the defaultPrim, whose own transform the placement's replaces.
+    bound = cache.ComputeUntransformedBound(stage.GetDefaultPrim()).ComputeAlignedRange()
     if bound.IsEmpty():
         return []
     extent = asset_extent(bound.min, bound.max, "Z" if z_up else "Y", scale)
