@@ -48,7 +48,9 @@ city.usda          root: sublayers the three below, strongest first
 4. `/City/Layout/Boxes`: a PointInstancer with one cube prototype of size 1. Per box: position
    (center, at half height), orientation (the grid angle about Y), scale (width, height,
    depth), `ids` = box id, and `string[] city:lotIds` in the same order.
-5. Boxes hidden in Maya (under a placement) are listed in `invisibleIds`.
+5. Boxes under a placement are listed in `invisibleIds`: every lot of an unlocked lot
+   placement, and the boxes a locked or free placement overlaps. They're worked out from the
+   placement records, never passed in from Maya, so an export and a regenerate hide the same.
 6. Custom data on `/City`: the generator settings, grid angle and seed, so the file says how it
    was made.
 

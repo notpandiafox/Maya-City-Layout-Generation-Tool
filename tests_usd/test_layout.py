@@ -8,6 +8,7 @@ from pxr import Gf, Kind, Usd, UsdGeom
 from citylayout import PaintedMap, Params, generate
 from citylayout.rng import fnv1a64
 from cityusd import write_city
+from cityusd.layout import layout_layer
 from cityusd.stage import ROOT
 
 PARAMS = Params(seed=3, lots_per_side=3, gap=0.5)
@@ -20,8 +21,8 @@ MAP = PaintedMap((-150.0, -150.0), 50.0, ((0.3, -0.2, 0.0, 0.4, 0.1, -0.5, 0.2),
 LAYOUT = generate(OUTLINE, ((30.0, 0.0), (-60.0, 20.0)), PARAMS, MAP)
 
 
-def _stage(tmp_path, hidden=()):
-    write_city(tmp_path, LAYOUT, PARAMS, hidden=hidden)
+def _stage(tmp_path):
+    write_city(tmp_path, LAYOUT, PARAMS)
     stage = Usd.Stage.Open(str(tmp_path / ROOT))
     assert stage.GetCompositionErrors() == []
     return stage
@@ -98,9 +99,9 @@ def test_the_prototype_is_a_unit_cube(tmp_path):
     assert cube and cube.GetSizeAttr().Get() == 1
 
 
-def test_hidden_lots_are_invisible_boxes(tmp_path):
+def test_hidden_lots_are_invisible_boxes():
     hidden = (LAYOUT.boxes[0].lot_id, LAYOUT.boxes[5].lot_id, "lot_99_99_0_0")
-    stage = _stage(tmp_path, hidden)
+    stage = Usd.Stage.Open(layout_layer(LAYOUT, PARAMS, hidden=hidden))
     boxes = UsdGeom.PointInstancer(stage.GetPrimAtPath("/City/Layout/Boxes"))
     # A lot with no box hides nothing; ids are sorted so the file doesn't depend on call order.
     expected = sorted(_signed(lot_id) for lot_id in hidden[:2])
@@ -129,7 +130,7 @@ def test_an_empty_layout_writes_an_empty_instancer(tmp_path):
 
 def test_writing_twice_gives_the_same_bytes(tmp_path):
     for folder in ("a", "b"):
-        write_city(tmp_path / folder, LAYOUT, PARAMS, hidden=(LAYOUT.boxes[0].lot_id,))
+        write_city(tmp_path / folder, LAYOUT, PARAMS)
     assert (tmp_path / "a" / "layout.usda").read_bytes() == (
         tmp_path / "b" / "layout.usda"
     ).read_bytes()

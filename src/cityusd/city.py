@@ -17,23 +17,25 @@ def _write(folder, layers):
     write_files(folder, {name: layer.ExportToString() for name, layer in layers.items()})
 
 
-def _layout(layout, params, placements, meters_per_unit, hidden):
+def _layout(layout, params, placements, meters_per_unit):
     """layout.usda, after checking no placement loses its lots: a frame for each unlocked
     building across several lots, and the boxes under unlocked lot placements hidden."""
     check_lots(layout, placements)
     hanging = on_lots(placements)
     rectangles = [p.lot_ids for p in hanging if len(p.lot_ids) > 1]
-    hidden = {*hidden, *(lot_id for p in hanging for lot_id in p.lot_ids)}
+    # Worked out here from the records, never passed in, so an export and a regenerate always
+    # hide the same boxes. U8 adds the boxes locked and free placements overlap.
+    hidden = {lot_id for p in hanging for lot_id in p.lot_ids}
     return layout_layer(layout, params, meters_per_unit, hidden, rectangles)
 
 
-def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
-    """Write city.usda and all three layers. `hidden` lot ids get invisible boxes. Raises
-    LostLot, writing nothing, if an unlocked placement's lots aren't in the layout."""
+def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1.0):
+    """Write city.usda and all three layers. Raises LostLot, writing nothing, if an unlocked
+    placement's lots aren't in the layout."""
     _write(  # in the order write_files() renames them: see there
         folder,
         {
-            "layout.usda": _layout(layout, params, placements, meters_per_unit, hidden),
+            "layout.usda": _layout(layout, params, placements, meters_per_unit),
             "streets.usda": streets_layer(layout, meters_per_unit),
             "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
             ROOT: root_layer(meters_per_unit),
@@ -41,7 +43,7 @@ def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1
     )
 
 
-def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0, hidden=()):
+def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0):
     """Write only the generated layers, never placements.usda: what a regenerate does. The
     placements, read back with read_placements(), say which frames it needs and which boxes
     to hide. Writes city.usda too, if it's missing. Raises LostLot, writing nothing, if any
@@ -57,7 +59,7 @@ def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit
             f"the city was exported with 1 unit = {unit} m, not {meters_per_unit} m: "
             "set the scene's unit back, or export again"
         )
-    layers = {"layout.usda": _layout(layout, params, placements, meters_per_unit, hidden)}
+    layers = {"layout.usda": _layout(layout, params, placements, meters_per_unit)}
     layers["streets.usda"] = streets_layer(layout, meters_per_unit)
     if not (Path(folder) / ROOT).exists():
         layers[ROOT] = root_layer(meters_per_unit)

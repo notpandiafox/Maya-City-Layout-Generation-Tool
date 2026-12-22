@@ -28,13 +28,14 @@ files; where it needs the Maya tool, it waits for that task.
 ```
 requirements-usd.txt        usd-core==25.11
 src/cityusd/
-  __init__.py               write_city, write_layout, write_placements, read_placements, LostLot
+  __init__.py               write_city, write_layout, read_placements, LostLot, Placement
   model.py                  Placement (frozen dataclass)
+  city.py                   write_city, write_layout: checks, which boxes to hide, the layers
   stage.py                  stage settings, kinds, safe writes, prim names
   layout.py                 layout.usda: lot frames, rectangle frames, the box PointInstancer
   placements.py             placements.usda: write, read back, offsets from frames
   streets.py                streets.usda, from the shared street ground function (U7)
-  lost.py                   lost-lot check and which boxes to hide
+  lost.py                   lost-lot check
   maya_export.py            Export USD: Maya scene to Placement records (Maya-facing)
 tools/regenerate.py         the headless run (Maya-facing)
 tests_usd/                  CI (usd-core) and mayapy; .usda asset fixtures (cm/m, Y-up/Z-up)
@@ -91,9 +92,12 @@ uses, normals up (rule 7).
 *Needs from M2:* the street ground as a plain function of the layout, with no `maya` import.
 If M2 builds it inside Maya code, this task moves it out first.
 
-**U8. Hiding under free and locked placements.** *Waits for Maya task M10.* Uses M10's
-footprint overlap rule, with the placement's footprint from USD's bounding box.
-*Tests:* a free placement over two boxes hides exactly those two.
+**U8. Hiding under free and locked placements.** *Waits for Maya task M10.* M10's footprint
+overlap rule, in `cityusd`'s `_layout` with the placement's footprint from USD's bounding box
+of its asset, so `write_city` and `write_layout` work it out from the same records (rule 5)
+and a regenerate hides what the export hid. Nothing is passed in from Maya.
+*Tests:* a free placement over two boxes hides exactly those two, on export and through a
+regenerate; a locked placement on a lot that moved hides what it overlaps, not its old lot.
 
 **U9. Export USD button.** *Waits for Maya tasks M2 (window) and M9 (placements).*
 `maya_export.py` turns the scene's placements into records and calls `write_city`; the folder
