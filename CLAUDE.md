@@ -19,6 +19,17 @@ then a spec derived from it, then a plan with a task list. Nothing gets built be
 above it is approved, and each doc is drafted in plan mode. Don't one-shot: work follows the
 plan's task list, one task per commit, and stops for the user after each task.
 
+## Branches
+
+Nothing is ever committed on `main`. Each phase gets its own branch, named after its `docs/`
+folder: `maya-tool` (M tasks), `usd-export` (U), `cpp-node` (C), and so on for later phases.
+Doc work that isn't part of a phase's tasks (a new spec or plan) gets a `docs-<topic>` branch.
+Phases run in parallel, so each branch lives in its own git worktree, and no two sessions
+ever share one checkout or switch its branch. Every task commits to its phase's branch and
+pushes it, so CI runs there. When the phase's last task is approved and CI is green, the branch
+is merged into `main` with `git merge --no-ff`, then `main` is pushed and the branch deleted.
+Before that merge, the branch first merges `main` in and passes every check again.
+
 ## Feedback loop
 
 Every task is test-first: write the tests, run them and show they fail for the right reason,
