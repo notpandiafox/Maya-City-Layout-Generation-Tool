@@ -10,6 +10,8 @@ from citymaya.rules import (
     asset_conversion,
     box_transform,
     combine_map,
+    follow,
+    lost_lots,
     paint_grid,
     paint_plane,
     paint_value,
@@ -126,3 +128,35 @@ def test_paint_and_image_add_clamped_to_plus_minus_one(paint, image, values):
 )
 def test_an_asset_is_converted_from_its_units_and_up_axis(meters_per_unit, up_axis, conversion):
     assert asset_conversion(meters_per_unit, up_axis) == pytest.approx(conversion)
+
+
+def _in_frame(point, frame):
+    """A world (x, z) point in a lot frame's own directions. A frame is (x, z, grid angle), and
+    stands turned by rotateY = -angle, so its inverse is rotateY = +angle."""
+    x, z, angle = frame
+    u, _, v = _maya_rotate_y((point[0] - x, 0.0, point[1] - z), angle)
+    return u, v
+
+
+@pytest.mark.parametrize(
+    "new",
+    [(12.0, -4.0, 30.0), (40.0, 7.5, 30.0), (12.0, -4.0, 41.0), (-3.0, 60.0, 5.0)],
+    ids=["unchanged", "moved", "turned", "moved and turned"],
+)
+def test_a_followed_placement_keeps_where_it_stands_on_its_frame(new):
+    """Two points of the asset (its origin and one off it) stay put relative to the lot frame,
+    so the artist's nudge, in position and in turn, is kept (spec req 12)."""
+    old = (12.0, -4.0, 30.0)
+    translate, rotate_y = (15.5, -2.0), -30.0 + 7.0  # nudged 3.5, 2 and turned 7 degrees
+    (x, z), turned = follow(translate, rotate_y, old, new)
+    for point in [(0.0, 0.0, 0.0), (3.0, 0.0, 1.0)]:
+        before, after = (_maya_rotate_y(point, r) for r in (rotate_y, turned))
+        world_before = (translate[0] + before[0], translate[1] + before[2])
+        world_after = (x + after[0], z + after[2])
+        assert _in_frame(world_after, new) == pytest.approx(_in_frame(world_before, old))
+
+
+def test_lost_lots_names_each_placement_with_only_its_missing_lots():
+    placed = [("a", ["l1"]), ("b", ["l2", "l3", "l4"]), ("free", [])]
+    assert lost_lots(placed, {"l1", "l3"}) == [("b", ["l2", "l4"])]
+    assert lost_lots(placed, {"l1", "l2", "l3", "l4"}) == []

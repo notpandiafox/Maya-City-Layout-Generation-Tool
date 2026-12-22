@@ -128,10 +128,39 @@ def lot_rectangle(lot_ids, layout):
         for lot_id, (i, j, a, b) in numbers.items()
         if (i, j) == blocks[0] and a0 <= a <= a1 and b0 <= b <= b1
     )
-    c, s = math.cos(math.radians(layout.angle)), math.sin(math.radians(layout.angle))
-    corners = [corner for lot_id in lots for corner in by_id[lot_id].corners]
+    return (tuple(lots), *_span([by_id[lot_id] for lot_id in lots], layout.angle))
+
+
+def _span(lots, angle):
+    """The center (x, z) of the rectangle `lots` fill on a grid turned by `angle`, and its width
+    and depth along the grid."""
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    corners = [corner for lot in lots for corner in lot.corners]
     along = [x * c + z * s for x, z in corners]  # the grid's own x and z
     across = [z * c - x * s for x, z in corners]
     u, v = (min(along) + max(along)) / 2, (min(across) + max(across)) / 2
-    center = (u * c - v * s, u * s + v * c)
-    return tuple(lots), center, max(along) - min(along), max(across) - min(across)
+    return (u * c - v * s, u * s + v * c), max(along) - min(along), max(across) - min(across)
+
+
+def lot_frame(lot_ids, layout):
+    """The frame a placement on `lot_ids` stands on: its lot rectangle's center, and the grid
+    angle, as (x, z, angle)."""
+    lots = [lot for lot in layout.lots if lot.id in lot_ids]
+    return (*_span(lots, layout.angle)[0], layout.angle)
+
+
+def follow(translate, rotate_y, old, new):
+    """Where an unlocked placement stands, (x, z) and rotateY, once its lot frame moves from `old`
+    to `new` (each from lot_frame): its offset and turn on the frame are kept (spec req 12)."""
+    (x, z), (x0, z0, a0), (x1, z1, a1) = translate, old, new
+    c, s = math.cos(math.radians(a1 - a0)), math.sin(math.radians(a1 - a0))
+    dx, dz = x - x0, z - z0
+    # The grid angle turns +X toward +Z; Maya's rotateY turns it the other way.
+    return (x1 + dx * c - dz * s, z1 + dx * s + dz * c), rotate_y - (a1 - a0)
+
+
+def lost_lots(placed, lot_ids):
+    """(name, its lots not in `lot_ids`) for each (name, lots) in `placed` missing any (spec
+    req 16)."""
+    lost = [(name, [i for i in lots if i not in lot_ids]) for name, lots in placed]
+    return [(name, missing) for name, missing in lost if missing]
