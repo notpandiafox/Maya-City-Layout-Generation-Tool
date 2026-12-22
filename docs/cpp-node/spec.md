@@ -3,7 +3,8 @@
 > Derived from [docs/intent.md](../intent.md), [the generator spec](../layout-generator/spec.md)
 > and [the Maya tool spec](../maya-tool/spec.md). Covers the C++ version of the generator and
 > the Maya node that runs it.
-> **Draft 1, approved: the suggested defaults are confirmed.**
+> **Draft 2, approved.** Draft 2 fills in live update (req 8) from Maya task M4, adds the
+> `blocks` and `fit_angle` outputs (req 5), and says which plug-in loads which node (req 9).
 
 ### Overview
 Two parts, kept apart so most of it is tested without Maya:
@@ -26,19 +27,24 @@ Two parts, kept apart so most of it is tested without Maya:
 ### Node
 4. **Inputs:** the curve's world-space shape, an array of center positions, the painted map
    (origin, cell size, values), and one attribute per setting, the same ones as the Python node.
-5. **Outputs:** the grid angle, and per lot its id, corners and influence, and per box its lot
-   id, center, width, depth and height. Plus `ok` and `message`: on bad input `ok` is false,
-   `message` says why, and the outputs keep the last good layout (Maya tool spec req 4).
+5. **Outputs:** the grid angle, the blocks' corners (the street ground is drawn from them), and
+   per lot its id, corners and influence, and per box its lot id, center, width, depth and
+   height. Each box's turn is the grid angle. Plus `fit_angle`, the angle `generate()` would
+   pick for the outline now (Create city and Refit grid use it). Plus `ok` and `message`: on
+   bad input `ok` is false, `message` says why, and the outputs keep the last good layout
+   (Maya tool spec req 4).
 6. The curve is sampled with the same Maya API calls and parameters as the Python Maya tool, so
    both see the same outline.
 7. It computes only when an input changes, and never edits the scene itself.
-8. **Live update:** how the outputs reach the boxes during a drag is decided by Maya tool task
-   M4, and added here then.
+8. **Live update:** the same as with the Python node (Maya tool task M4): a dirty callback on
+   the node marks the city, and a timer redraws it during the drag. The redraw reads the node's
+   outputs, which runs the compute and cleans the inputs, so the next edit marks it again.
 
 ### Python and C++ side by side
 9. Both nodes register as `cityLayout` with the same type id, so a scene saved with one opens
-   with the other. Only one is loaded at a time. The module file loads the C++ plug-in when it
-   has been built, and the Python one otherwise.
+   with the other. Only one is loaded at a time. `cityLayoutPlugin.py` stays the one plug-in
+   that artists and scenes load: it loads the built C++ plug-in when there is one, and
+   registers the Python node otherwise. Either way it starts live update.
 10. Nothing in the Maya tool's buttons, placements or USD export changes when the C++ node is
     in use.
 
@@ -80,7 +86,6 @@ Drawing boxes in the viewport (the node outputs data), road meshes, bending stre
 writing in C++, macOS and Linux builds of the node.
 
 ### Flagged concerns
-- **Live update is unwritten** until M4 settles it (req 8).
 - **`cos`, `sin`, `atan2` can differ in the last digit** between compilers. The generator's
   tolerance keeps that from changing which lots exist, but a lot right on a build threshold
   could still flip. The 300 random cities are how we'd find out.
