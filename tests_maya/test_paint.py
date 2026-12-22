@@ -152,3 +152,19 @@ def test_a_stroke_redraws_once(city, ground, monkeypatch):
     monkeypatch.setattr(scene, "redraw", lambda city: redraws.append(city) or redraw(city))
     _paint(city, ground, (40.0, 20.0), 30, (1, 1, 1))
     assert len(redraws) == 1
+
+
+@pytest.mark.parametrize("image", [False, True])
+def test_a_reshaped_paint_ground_is_refused_until_undone(city, ground, image):
+    if image:
+        count = cmds.getAttr(f"{city}.map_columns") * cmds.getAttr(f"{city}.map_rows")
+        cmds.setAttr(f"{city}.map_image_values", [0.0] * count, type="doubleArray")
+    cmds.polySmooth(ground, divisions=1)
+    with pytest.raises(
+        CityError,
+        match=r"the paint ground's mesh was changed \(\d+ vertices, the map grid has \d+\): undo "
+        r"that edit, or delete the paint ground and press Paint ground again",
+    ):
+        scene.redraw(city)
+    cmds.undo()
+    assert scene.redraw(city) == []

@@ -1,6 +1,7 @@
 # Plan: C++ node
 
-> Implements [the C++ node spec](spec.md). **Draft 1, approved.**
+> Implements [the C++ node spec](spec.md). **Draft 2, approved.** Draft 2 records C8's
+> saved-scene spike, and C8 now waits for M12.
 
 ### 1. Scope
 The C++ core in `cpp/core/`, the CLI in `cpp/cli/`, and the Maya node in `cpp/node/`. Tests are
@@ -94,16 +95,20 @@ and one center give outputs equal to Python `generate()` on the same sampled poi
 sampled points equal `scene.outline()`. Moving a center or a CV, or changing a setting, changes
 the outputs with no other call. A bad setting gives `ok` false and keeps the last good layout.
 
-**C8. Swap in.** *Waits for Maya task M10 and USD task U9, so the Maya tool is finished.*
-First a spike: save a scene with each node and read its `requires` line. Then:
+**C8. Swap in.** *Waits for Maya task M12 and USD task U9, so the Maya tool is finished.*
+The spike found that a saved scene names the plug-in that registered its node, so after loading the
+`.mll`, `cityLayoutPlugin.py` marks itself required too (`pluginInfo -edit -writeRequires true`),
+and Maya tries both when the scene opens. `citylayout.mod` adds `build/plug-ins` to
+`MAYA_PLUG_IN_PATH`, so where the `.mll` is built Maya finds it by name and the open shows no error.
 `cityLayoutPlugin.py` loads `build/plug-ins/cityLayout.mll` when it exists (`CITYLAYOUT_NODE=python`
-forces the Python node). `scene._layout` builds a `Layout` from the outputs when the node has
-`ok`, and raises `CityError(message)` when `ok` is false. Refit grid and Create city use
-`fit_angle`. `tools/maya_tests.py` runs `tests_maya/` once per node and combines coverage.
-`bench_maya.py` runs on the C++ node.
+forces the Python node). `scene._layout` builds a `Layout` from the outputs when the node has `ok`,
+and raises `CityError(message)` when `ok` is false. Refit grid and Create city use `fit_angle`.
+`tools/maya_tests.py` runs `tests_maya/` once per node and combines coverage. `bench_maya.py` runs
+on the C++ node.
 *Tests:* the whole Maya suite passes on both nodes. A scene saved with each node opens with the
-other and gives the same boxes. A real drag updates boxes in the GUI (Maya driver screenshot).
-The live update is under 100 ms.
+other and gives the same boxes. Each saved scene opens with only the Python plug-in available (no
+build), as the Python node with its settings. A real drag updates boxes in the GUI (Maya driver
+screenshot). The live update is under 100 ms.
 
 ### 5. How it fits the other plans
 
@@ -111,7 +116,7 @@ The live update is under 100 ms.
 |---|---|---|
 | C1–C6 | nothing | M7–M10, U8, U9 (different files) |
 | C7 | Visual Studio installed | M7–M10 |
-| C8 | C7, M10, U9 | — |
+| C8 | C7, M12, U9 | — |
 
 ### 6. Done when
 Every acceptance criterion in the spec has a passing test, all CI jobs are green on both
@@ -121,8 +126,10 @@ compilers, the mayapy suite passes on both nodes, and the speed checks pass.
 - **`cos`, `sin`, `atan2` differ in the last digit** between MSVC, GCC and Python's C library.
   The 300 cities are the check. If one lot flips on a threshold, the core uses the same tolerance
   as Python and the test reports that city. A wider tolerance needs your OK.
-- **`requires` in saved scenes** may still name the `.mll`. C8's spike finds out before any
-  swap code is written. If neither node can open the other's scenes, it comes back to you.
+- **`requires` in saved scenes**, settled by C8's spike: a scene names both plug-ins, so it
+  opens as either node, in `.ma` and `.mb`. What's left: a scene saved with the C++ node, opened
+  on a machine with no build, prints one "Plug-in "cityLayout" was not found" error and then opens
+  as the Python node.
 - **Sampling from plug data versus a DAG path** may differ in the last bit. C7 compares the
   points exactly. If they differ, Python's `outline()` switches to the plug's data.
 - **MSVC isn't installed yet.** C1–C6 use MinGW locally and MSVC on GitHub, so a difference

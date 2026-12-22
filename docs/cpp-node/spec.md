@@ -5,6 +5,7 @@
 > the Maya node that runs it.
 > **Draft 2, approved.** Draft 2 fills in live update (req 8) from Maya task M4, adds the
 > `blocks` and `fit_angle` outputs (req 5), and says which plug-in loads which node (req 9).
+> **Draft 3, approved.** Req 9 follows C8's spike on what a saved scene names.
 
 ### Overview
 Two parts, kept apart so most of it is tested without Maya:
@@ -43,8 +44,9 @@ Two parts, kept apart so most of it is tested without Maya:
 ### Python and C++ side by side
 9. Both nodes register as `cityLayout` with the same type id, so a scene saved with one opens
    with the other. Only one is loaded at a time. `cityLayoutPlugin.py` stays the one plug-in
-   that artists and scenes load: it loads the built C++ plug-in when there is one, and
-   registers the Python node otherwise. Either way it starts live update.
+   that artists load: it loads the built C++ plug-in when there is one, and registers the
+   Python node otherwise. Either way it starts live update. A saved scene names it, and the
+   C++ plug-in too when that made the node, so it opens with whichever is there.
 10. Nothing in the Maya tool's buttons, placements or USD export changes when the C++ node is
     in use.
 

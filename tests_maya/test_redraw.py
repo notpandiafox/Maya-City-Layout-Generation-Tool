@@ -6,7 +6,7 @@ from maya import cmds
 from maya.api import OpenMaya as om
 
 from citylayout import Params, generate
-from citymaya import draw, scene
+from citymaya import draw, live, scene
 from citymaya.rules import CityError
 
 
@@ -163,3 +163,47 @@ def test_redo_of_create_city_brings_the_whole_city_back():
     _same(_state(city), good)
     mesh = om.MFnMesh(om.MSelectionList().add(draw.streets(city)).getDagPath(0))
     assert mesh.numPolygons == len(layout(city).blocks)
+
+
+def _shown(monkeypatch):
+    live.tick()  # Create city's own redraw
+    shown = []
+    monkeypatch.setattr(live.cmds, "warning", shown.append)
+    return shown
+
+
+def test_a_deleted_cube_stops_a_redraw_that_needs_a_new_box_until_undone(city, monkeypatch):
+    shown = _shown(monkeypatch)
+    cmds.delete("cityBoxes|cityBox")
+    cmds.setAttr(f"{city}.block_size", 15)  # smaller blocks: lots with no box yet
+    with pytest.raises(CityError, match=r"the city's hidden cube cityBox was deleted: undo"):
+        scene.redraw(city)
+    live.tick()
+    assert len(shown) == 1 and "cityBox was deleted" in shown[0]
+    cmds.undo(), cmds.undo()  # the setting, then the delete
+    cmds.setAttr(f"{city}.block_size", 15)
+    assert scene.redraw(city) == []
+    assert_drawn(city, layout(city))
+
+
+def test_a_deleted_cube_stops_no_redraw_that_needs_no_new_box(city, monkeypatch):
+    shown = _shown(monkeypatch)
+    cmds.delete("cityBoxes|cityBox")
+    cmds.scale(0.6, 1, 0.6, _curve(city))  # fewer lots, all with boxes already
+    live.tick()
+    assert shown == []
+    assert_drawn(city, layout(city))
+
+
+@pytest.mark.parametrize(
+    ("node", "named"), [("cityBoxes", "boxes group"), ("cityStreets", "street ground")]
+)
+def test_a_deleted_drawing_warns_how_to_recover(city, monkeypatch, node, named):
+    shown = _shown(monkeypatch)
+    cmds.delete(node)
+    cmds.setAttr(f"{city}.block_size", 18)
+    live.tick()
+    assert shown == [
+        f"{city}: the city's {named} was deleted: undo the delete, or delete the city and make "
+        "it again"
+    ]

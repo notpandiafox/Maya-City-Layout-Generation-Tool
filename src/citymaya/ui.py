@@ -2,7 +2,7 @@
 
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import export, placements, scene
 from citymaya.rules import CityError
 
 WINDOW = "cityLayoutWindow"
@@ -60,7 +60,8 @@ def _swap():
     placements.selected_lots(city, selected)  # refuse before asking for a file
     asset = _asset_file("Swap boxes for a USD asset")
     if asset:
-        placements.swap(city, selected, asset, one_building=options["one_building"])
+        made = placements.swap(city, selected, asset, one_building=options["one_building"])
+        return placements.fit_warnings(city, made)
     return []
 
 
@@ -79,6 +80,17 @@ def _lock():
 
 def _remove():
     placements.remove(cmds.ls(selection=True, long=True))
+    return []
+
+
+def _export_usd():
+    city = _the_city()
+    export.check(city)  # refuse before asking for a folder
+    start = export.default_folder()
+    start.mkdir(parents=True, exist_ok=True)  # Maya's dialog opens elsewhere if it's missing
+    folder = cmds.fileDialog2(fileMode=3, caption="Export USD", startingDirectory=str(start))
+    if folder:
+        export.export(city, folder[0])
     return []
 
 
@@ -108,6 +120,7 @@ BUTTONS = [
     ("Place", _button(_place)),
     ("Lock / Unlock", _button(_lock)),
     ("Remove", _button(_remove)),
+    ("Export USD", _button(_export_usd)),
 ]
 
 

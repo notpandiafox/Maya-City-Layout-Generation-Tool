@@ -36,7 +36,9 @@ It only triggers actions; all state lives in the scene, so closing it changes no
    a setting. No button press.
 3. Boxes are output: an edit made directly to a box is overwritten by the next update.
 4. When the input is bad (open curve, self-crossing, bad setting), the last good city stays
-   and a warning says why. It recovers when the input is fixed.
+   and a warning says why. It recovers when the input is fixed. Deleting what the city drew
+   (its boxes group, hidden cube or street ground) or changing the paint ground's mesh is bad
+   input too: the warning says to undo it or make the node again.
 5. An outline too small for any lot shows a warning naming `block_size`.
 
 ### Painted map
@@ -58,7 +60,9 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 12. An unlocked placement keeps its offset and rotation relative to its lot, so an artist's
     nudge is never undone.
 13. Assets are never scaled by the artist's sizes or the box's: only units and up-axis are
-    converted, from the USD file's settings to the scene's.
+    converted, from the USD file's settings to the scene's. An asset's scale, shear, rotateX
+    and rotateZ are locked, and so is the placements group's transform, so what an asset hides
+    always matches what it shows.
 14. **Fit warning:** after a swap, warn if the asset's width, depth or height differs from the
     box's by more than `fit_tolerance`. A one-building swap compares against its rectangle's
     footprint and its tallest box.
@@ -89,6 +93,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 - A bad curve leaves the last good city and warns.
 - Painted white raises boxes, black lowers them; image and paint add.
 - A swapped asset has scale 1 (after unit conversion) and sits on its lot.
+- A placement refuses scale and tilt. Deleting a drawn node or reshaping the paint ground warns
+  and keeps the last good city.
 - A locked placement doesn't move through any update; an unlocked one follows its lot.
 - Fit and street warnings fire just over the limit and not just under.
 - A lost lot stops updates, names the placement, and deletes nothing.
@@ -102,7 +108,7 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | Question | Decision |
 |---|---|
 | `fit_tolerance` | 0.25 (25%) |
-| Scene units | Meters, so the default 60-unit tower is 60 m. Create city warns if the scene isn't |
+| Scene units | Meters, so the default 60-unit tower is 60 m. Sizes are read in scene units; Create city warns if the scene isn't in meters, giving block_size in its unit |
 | How an asset appears in Maya | A mayaUSD stage shape pointing at the file |
 | Grid change under unlocked assets (e.g. `block_size`) | Same lot id can then mean a different spot; the asset follows the id |
 | Outline sampling | 200 points |
