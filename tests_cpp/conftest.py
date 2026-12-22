@@ -23,18 +23,36 @@ def pytest_configure(config):
         raise pytest.UsageError(f"citylayout_cli isn't built at {path}: build it (CLAUDE.md)")
 
 
+def run_cli(args, lines):
+    """The CLI's output lines for these input lines."""
+    result = subprocess.run(
+        [str(cli_path()), *args],
+        input="".join(line + "\n" for line in lines),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.splitlines()
+
+
 @pytest.fixture
 def cli():
     """Runs the CLI on cities given as dicts, one per line. Returns one answer dict per city."""
+    return lambda cities: [json.loads(line) for line in run_cli([], map(json.dumps, cities))]
 
-    def run(cities):
-        result = subprocess.run(
-            [str(cli_path())],
-            input="".join(json.dumps(city) + "\n" for city in cities),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return [json.loads(line) for line in result.stdout.splitlines()]
+
+@pytest.fixture
+def calc():
+    """Runs one of the CLI's number functions, e.g. calc("wrap", [[x], ...]): one row per call.
+
+    Numbers go both ways as float.hex(), so they cross exactly, signed zeros and all.
+    """
+
+    def text(arg):
+        return arg.hex() if isinstance(arg, float) else str(arg)
+
+    def run(function, rows):
+        lines = (" ".join(map(text, row)) for row in rows)
+        return [line.split() for line in run_cli([function], lines)]
 
     return run

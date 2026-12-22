@@ -170,8 +170,9 @@ there the node copies the arithmetic, not just the formulas:
 - Degrees to radians as `x * (pi / 180)`, radians to degrees as
   `x * (180 / pi)`.
 - The grid angle wrapped into `[0, 90)` the way Python's `%` does it:
-  `r = fmod(a, 90.0); if (r < 0) r += 90.0;`. Plain `fmod` keeps negative
-  angles negative.
+  `r = fmod(a, 90.0); if (r < 0) r += 90.0; else if (r == 0) r = 0.0;`.
+  Plain `fmod` keeps negative angles negative, and gives `-0.0` for `-90`
+  where Python gives `0.0`.
 - Floating-point contraction off (`-ffp-contract=off`, no `/fp:fast`), so
   `a * b + c` isn't fused into one rounding.
 - The random numbers exactly as `rng.py` makes them: FNV-1a 64 of the UTF-8

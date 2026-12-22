@@ -5,11 +5,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+from cities import as_json
+
+SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+
 
 def test_one_answer_per_city(cli):
-    answers = cli([{}, {}, {}])
+    bad = as_json(SQUARE[:2])
+    answers = cli([bad, as_json(SQUARE), bad])
     assert len(answers) == 3
-    assert all("error" in answer for answer in answers)
+    assert answers[0] == answers[2] != answers[1]
 
 
 def test_a_missing_cli_fails_the_run():
