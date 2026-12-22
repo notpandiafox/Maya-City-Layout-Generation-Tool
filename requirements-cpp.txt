@@ -1,0 +1,5 @@
+-r requirements-dev.txt
+# Build and coverage tools for the C++ core in cpp/. The compiler isn't here: GCC or MSVC.
+cmake==4.5.1
+ninja==1.13.2
+gcovr==8.9

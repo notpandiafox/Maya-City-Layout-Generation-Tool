@@ -24,8 +24,9 @@ plan's task list, one task per commit, and stops for the user after each task.
 Every task is test-first: write the tests, run them and show they fail for the right reason,
 then write the code until they pass. After every change, run all four commands below. A task
 isn't done while any of them fails, or while CI on GitHub is red. Once a task touches Maya code,
-the `mayapy` tests below must pass too, and once it touches `cityusd`, the USD tests. The current
-task lists are `docs/maya-tool/plan.md` §4 and `docs/usd-export/plan.md` §4.
+the `mayapy` tests below must pass too, once it touches `cityusd`, the USD tests, and once it
+touches `cpp/`, the C++ tests. The current task lists are `docs/maya-tool/plan.md` §4,
+`docs/usd-export/plan.md` §4 and `docs/cpp-node/plan.md` §4.
 
 ```bash
 # once: dev tools in a venv (pinned in requirements-dev.txt)
@@ -48,6 +49,13 @@ python -m venv .venv
 # USD code: tests_usd/ on the USD mayaUSD ships, failing below 100% of cityusd. CI runs the same
 # tests on usd-core 25.11 (requirements-usd.txt) in a Python 3.13 job.
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" tools/usd_tests.py
+
+# C++ code: build tools pinned in requirements-cpp.txt; MinGW g++ here until Visual Studio is in.
+# CI builds on GCC (with gcovr, failing below 100% of cpp/core lines) and MSVC.
+.venv/Scripts/python -m pip install -r requirements-cpp.txt
+.venv/Scripts/cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+.venv/Scripts/cmake --build build
+.venv/Scripts/python -m pytest tests_cpp                  # fails if build/bin/citylayout_cli is missing
 
 # speed: a 500-lot city under 50 ms, in Maya's Python (by hand; GitHub has no Maya)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_generate.py

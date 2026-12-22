@@ -33,3 +33,25 @@ jobs:
       - run: python -m pip install -r requirements-usd.txt
       - run: python -m coverage run --source=cityusd -m pytest tests_usd
       - run: python -m coverage report
+
+  cpp:
+    # The C++ core and CLI on GCC and MSVC. The Maya node can't build here: no Maya devkit.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements-cpp.txt
+      - if: runner.os == 'Linux'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCITYLAYOUT_COVERAGE=ON
+      - if: runner.os == 'Windows'
+        run: cmake -S . -B build
+      - run: cmake --build build --config Release
+      - run: python -m pytest tests_cpp
+      - if: runner.os == 'Linux'
+        run: python -m gcovr --root . --filter cpp/core/ --fail-under-line 100 build
