@@ -1,8 +1,9 @@
 """Swap, place and remove: the artist's USD assets in the city (Maya tool spec reqs 9-13, 17).
 
 A placement is a transform under `cityPlacements`, linked to the city's `placements`. It holds
-`asset` (the USD file), `lotIds` (empty for a free placement) and `locked`; its translate and
-rotateY are where it stands, and its scale stays 1. Under it, a locked transform converts the
+`asset` (the USD file), `lotIds` (empty for a free placement), `locked`, and `frame`: the lot
+frame (x, z, grid angle) it was last set from, which live update moves it with. Its translate
+and rotateY are where it stands, and its scale stays 1. Under it, a locked transform converts the
 asset's units and up axis, over a mayaUSD stage shape showing the file.
 """
 
@@ -13,7 +14,7 @@ from maya import cmds
 
 from citylayout.geometry import area_centroid, parse_outline
 from citymaya import draw, scene
-from citymaya.rules import CityError, asset_conversion, lot_rectangle
+from citymaya.rules import CityError, asset_conversion, lot_frame, lot_rectangle
 
 
 def _conversion(asset):
@@ -37,18 +38,21 @@ def _group(city):
     return group
 
 
-def _new(city, asset, conversion, position, turn, lot_ids, locked):
-    """One placement, linked to the city. Returns its long path."""
+def _new(city, asset, conversion, frame, lot_ids, locked):
+    """One placement standing on `frame` (x, z, grid angle), linked to the city. Returns its long
+    path."""
     name = re.sub(r"[^0-9A-Za-z_]|^(?=[0-9])", "_", Path(asset).stem)  # a valid Maya name
     placement = cmds.createNode("transform", name=name, parent=_group(city))
     cmds.addAttr(placement, longName="asset", dataType="string")
     cmds.addAttr(placement, longName="lotIds", dataType="stringArray")
     cmds.addAttr(placement, longName="locked", attributeType="bool")
+    cmds.addAttr(placement, longName="frame", dataType="doubleArray")
     cmds.setAttr(f"{placement}.asset", asset, type="string")
     cmds.setAttr(f"{placement}.lotIds", len(lot_ids), *lot_ids, type="stringArray")
     cmds.setAttr(f"{placement}.locked", locked)
-    cmds.setAttr(f"{placement}.translate", position[0], 0, position[1])
-    cmds.setAttr(f"{placement}.rotateY", turn)
+    cmds.setAttr(f"{placement}.frame", frame, type="doubleArray")
+    cmds.setAttr(f"{placement}.translate", frame[0], 0, frame[1])
+    cmds.setAttr(f"{placement}.rotateY", -frame[2])
     scale, turn_x = conversion
     units = cmds.createNode("transform", name=f"{name}Units", parent=placement)
     cmds.setAttr(f"{units}.scale", scale, scale, scale)
@@ -59,7 +63,7 @@ def _new(city, asset, conversion, position, turn, lot_ids, locked):
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")
     index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
-    cmds.connectAttr(f"{placement}.message", f"{city}.placements[{index}]")
+    cmds.connectAttr(f"{placement}.locked", f"{city}.placements[{index}]")
     return cmds.ls(placement, long=True)[0]
 
 
@@ -90,19 +94,18 @@ def swap(city, nodes, asset, one_building=False):
     conversion = _conversion(asset)
     drawn = scene.layout(city)
     if one_building:
-        lots, center, _, _ = lot_rectangle(lot_ids, drawn)
+        lots = lot_rectangle(lot_ids, drawn)[0]
         with scene._one_undo_step("Swap"):
-            made = [_new(city, asset, conversion, center, -drawn.angle, lots, locked=False)]
+            made = [_new(city, asset, conversion, lot_frame(lots, drawn), lots, locked=False)]
             cmds.select(made)
         return made
-    by_id = {box.lot_id: box for box in drawn.boxes}
-    gone = [lot_id for lot_id in lot_ids if lot_id not in by_id]
+    boxed = {box.lot_id for box in drawn.boxes}
+    gone = [lot_id for lot_id in lot_ids if lot_id not in boxed]
     if gone:
         raise CityError(f"no box stands on {', '.join(gone)} now")
     with scene._one_undo_step("Swap"):
         made = [
-            _new(city, asset, conversion, by_id[i].center, -drawn.angle, [i], locked=False)
-            for i in lot_ids
+            _new(city, asset, conversion, lot_frame([i], drawn), [i], locked=False) for i in lot_ids
         ]
         cmds.select(made)
     return made
@@ -114,7 +117,7 @@ def place(city, asset):
     conversion = _conversion(asset)
     middle = area_centroid(parse_outline(scene.outline(city)))
     with scene._one_undo_step("Place"):
-        placement = _new(city, asset, conversion, middle, 0.0, [], locked=True)
+        placement = _new(city, asset, conversion, (*middle, 0.0), [], locked=True)
         cmds.select(placement)
     return placement
 
@@ -128,11 +131,28 @@ def _owner(path):
     return None
 
 
+def _owners(nodes, action):
+    """The placements among `nodes` or holding them, sorted. Refuses none."""
+    found = {owner for path in cmds.ls(nodes, long=True) if (owner := _owner(path))}
+    if not found:
+        raise CityError(f"select one or more placements to {action}")
+    return sorted(found)
+
+
 def remove(nodes):
     """Deletes the placements among `nodes` (or holding them), as one undo step. Their boxes
     come back through live update."""
-    found = {owner for path in cmds.ls(nodes, long=True) if (owner := _owner(path))}
-    if not found:
-        raise CityError("select one or more placements to remove")
+    found = _owners(nodes, "remove")
     with scene._one_undo_step("Remove"):
-        cmds.delete(sorted(found))
+        cmds.delete(found)
+
+
+def toggle_lock(nodes):
+    """Locks the placements among `nodes` (or holding them), or unlocks them if all are locked,
+    as one undo step. Returns whether they're locked now."""
+    found = _owners(nodes, "lock or unlock")
+    locked = not all(cmds.getAttr(f"{path}.locked") for path in found)
+    with scene._one_undo_step("Lock"):
+        for path in found:
+            cmds.setAttr(f"{path}.locked", locked)
+    return locked

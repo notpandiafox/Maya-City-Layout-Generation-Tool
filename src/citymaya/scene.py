@@ -14,6 +14,9 @@ from citymaya import draw
 from citymaya.rules import (
     CityError,
     combine_map,
+    follow,
+    lost_lots,
+    lot_frame,
     paint_grid,
     paint_value,
     sample_image,
@@ -186,7 +189,17 @@ def redraw(city):
     Raises CityError on bad input, leaving the last good city as it is.
     """
     layout = _layout(city, cmds.getAttr(f"{city}.grid_angle"))
-    draw.update(city, layout, _hidden(city))
+    placed = _placed(city)
+    unlocked = [(path, lot_ids) for path, locked, lot_ids in placed if not locked]
+    lost = lost_lots([(path.split("|")[-1], lot_ids) for path, lot_ids in unlocked], _ids(layout))
+    if lost:
+        named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
+        raise CityError(
+            f"this edit removes lots under unlocked placements ({named}), so the city stopped: "
+            "lock or remove those placements, or undo the edit"
+        )
+    draw.update(city, layout, {lot_id for _, lot_ids in unlocked for lot_id in lot_ids})
+    _follow(placed, layout)
     return _too_small(layout)
 
 
@@ -195,13 +208,41 @@ def layout(city):
     return _layout(city, cmds.getAttr(f"{city}.grid_angle"))
 
 
-def _hidden(city):
-    """Lots whose boxes an unlocked placement stands in for (spec req 11)."""
-    lots = set()
-    for placement in cmds.listConnections(f"{city}.placements", destination=False) or []:
-        if not cmds.getAttr(f"{placement}.locked"):
-            lots.update(cmds.getAttr(f"{placement}.lotIds") or [])
-    return lots
+def _ids(layout):
+    return {lot.id for lot in layout.lots}
+
+
+def _placed(city):
+    """(long path, locked, lot ids) of each placement. Reading each link's value cleans it, so
+    the next lock change dirties the city again."""
+    plug = _plug(city, "placements")
+    placed = []
+    for index in range(plug.evaluateNumElements()):
+        link = plug.elementByPhysicalIndex(index)
+        if link.isDestination:  # a removed placement leaves its element unlinked
+            path = om.MFnDagNode(link.source().node()).fullPathName()
+            placed.append((path, link.asBool(), cmds.getAttr(f"{path}.lotIds") or []))
+    return placed
+
+
+def _follow(placed, layout):
+    """Moves unlocked placements with their lots, keeping the artist's nudge (spec req 12).
+    Every placement whose lots are all here then remembers their frame, so a locked one that
+    is unlocked later stays where it is and follows from there."""
+    here = _ids(layout)
+    with draw._undo_off():
+        for path, locked, lot_ids in placed:
+            if not lot_ids or not here.issuperset(lot_ids):
+                continue
+            old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(lot_ids, layout)
+            if old == new:
+                continue
+            if not locked:
+                x, y, z = cmds.getAttr(f"{path}.translate")[0]
+                (x, z), turn = follow((x, z), cmds.getAttr(f"{path}.rotateY"), old, new)
+                cmds.setAttr(f"{path}.translate", x, y, z)
+                cmds.setAttr(f"{path}.rotateY", turn)
+            cmds.setAttr(f"{path}.frame", new, type="doubleArray")
 
 
 def refit_grid(city):
@@ -212,8 +253,7 @@ def refit_grid(city):
     layout = _layout(city, None)
     with _one_undo_step("Refit grid"):
         cmds.setAttr(f"{city}.grid_angle", layout.angle)
-        draw.update(city, layout)
-    return _too_small(layout)
+    return redraw(city)  # moves unlocked placements too, or stops on a lost lot
 
 
 def _grid(city):

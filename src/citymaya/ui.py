@@ -72,6 +72,11 @@ def _place():
     return []
 
 
+def _lock():
+    placements.toggle_lock(cmds.ls(selection=True, long=True))
+    return []
+
+
 def _remove():
     placements.remove(cmds.ls(selection=True, long=True))
     return []
@@ -101,6 +106,7 @@ BUTTONS = [
     ("Load map image", _button(_load_map_image)),
     ("Swap", _button(_swap)),
     ("Place", _button(_place)),
+    ("Lock / Unlock", _button(_lock)),
     ("Remove", _button(_remove)),
 ]
 
@@ -112,7 +118,8 @@ def show():  # pragma: no cover  (needs Maya's GUI: checked through the Maya dri
     cmds.window(WINDOW, title="City Layout")
     cmds.columnLayout(adjustableColumn=True, rowSpacing=4)
     for label, action in BUTTONS:
-        cmds.button(f"cityLayout{label.title().replace(' ', '')}", label=label, command=action)
+        name = "".join(filter(str.isalnum, label.title()))
+        cmds.button(f"cityLayout{name}", label=label, command=action)
         if label == "Swap":
             cmds.checkBox(
                 "cityLayoutOneBuilding",
