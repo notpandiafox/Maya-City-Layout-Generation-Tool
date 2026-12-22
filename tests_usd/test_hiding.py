@@ -61,6 +61,8 @@ def test_an_asset_with_nothing_to_bound_hides_nothing(tmp_path):
 def test_only_what_the_reference_brings_in_hides_boxes(tmp_path):
     # Bounding the whole file would count Ground (200 m) and Tower's dropped 500 m offset.
     asset = str(ASSETS / "offset_with_ground.usda")
-    tower = _placement(name="tower", lot_ids=(), asset=asset, translate=(X, 0.0, Z), rotate_y=0)
+    tower = _placement(
+        name="tower", lot_ids=(), asset=asset, translate=LOCKED.translate, rotate_y=0
+    )
     write_city(tmp_path, LAYOUT, PARAMS, (tower,))
     assert _invisible(tmp_path) == _ids(LOT)
