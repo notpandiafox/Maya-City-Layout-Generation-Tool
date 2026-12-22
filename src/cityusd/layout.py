@@ -63,7 +63,12 @@ def layout_layer(layout, params, meters_per_unit=1.0, hidden=(), rectangles=()):
     Usd.ModelAPI(lots).SetKind(Kind.Tokens.group)
     for lot in layout.lots:
         _frame(stage, lot.id, lot_center(lot), layout.angle)
-    for name, lot_ids in sorted({frame_name(ids): ids for ids in rectangles}.items()):
+    frames = {}
+    for lot_ids in rectangles:
+        name = frame_name(lot_ids)
+        if frames.setdefault(name, frozenset(lot_ids)) != frozenset(lot_ids):
+            raise ValueError(f"two buildings on different lots would share the frame {name}")
+    for name, lot_ids in sorted(frames.items()):
         _frame(stage, name, frame_center(layout, lot_ids), layout.angle)
 
     boxes = UsdGeom.PointInstancer.Define(stage, "/City/Layout/Boxes")

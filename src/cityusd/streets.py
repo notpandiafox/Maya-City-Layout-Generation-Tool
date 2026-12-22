@@ -18,5 +18,6 @@ def streets_layer(layout, meters_per_unit=1.0):
     mesh.CreateFaceVertexIndicesAttr(Vt.IntArray(connects))
     mesh.CreateOrientationAttr(UsdGeom.Tokens.rightHanded)
     mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)  # flat ground, never smoothed
-    mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
+    if len(points):  # no blocks, no extent: not an inverted FLT_MAX box
+        mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
     return layer

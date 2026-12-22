@@ -24,7 +24,11 @@ def _asset_path(asset, folder):
 
 def _conversion(asset, meters_per_unit):
     """The asset's own units over the city's, and whether it stands on Z."""
+    if not Path(asset).is_file():
+        raise FileNotFoundError(f"the asset {asset} doesn't exist")
     stage = Usd.Stage.Open(str(asset), Usd.Stage.LoadNone)
+    if not stage.GetDefaultPrim():  # what the reference points at (rule 9)
+        raise ValueError(f"the asset {asset} has no defaultPrim for the city to reference")
     scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
     return scale, UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z
 

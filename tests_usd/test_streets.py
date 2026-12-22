@@ -75,6 +75,7 @@ def test_a_city_with_no_blocks_has_an_empty_ground(tmp_path):
     _stage, mesh = _ground(tmp_path)
     assert len(mesh.GetFaceVertexCountsAttr().Get()) == 0
     assert len(mesh.GetPointsAttr().Get()) == 0
+    assert not mesh.GetExtentAttr().HasAuthoredValue()  # not an inverted FLT_MAX box
 
 
 def test_writing_twice_gives_the_same_bytes(tmp_path):

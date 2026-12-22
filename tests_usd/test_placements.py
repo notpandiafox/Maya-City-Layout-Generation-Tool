@@ -260,3 +260,29 @@ def test_rectangle_frames_exist_only_for_unlocked_buildings_and_once_each(tmp_pa
     assert [name for name in rectangles if "__" in name] == ["lot_1_1_0_0__lot_1_1_1_0"]
     frame = stage.GetPrimAtPath("/City/Lots/lot_1_1_0_0__lot_1_1_1_0")
     assert [p.GetName() for p in frame.GetChildren()] == ["tower", "second"]
+
+
+def test_two_lot_sets_that_would_share_a_frame_name_are_refused(tmp_path):
+    """A frame is named after the first and last of its lots, so a diagonal pair and an L
+    through the same two corners would hang under one frame, one of them off center."""
+    diagonal = _spanning(("lot_1_1_0_0", "lot_1_1_1_1"), name="pair")
+    ell = _spanning(("lot_1_1_0_0", "lot_1_1_0_1", "lot_1_1_1_1"), name="ell")
+    with pytest.raises(ValueError, match="lot_1_1_0_0__lot_1_1_1_1"):
+        write_city(tmp_path, LAYOUT, PARAMS, (diagonal, ell))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_missing_asset_is_named_and_nothing_is_written(tmp_path):
+    with pytest.raises(FileNotFoundError, match="gone.usda"):
+        write_city(
+            tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(tmp_path / "gone.usda")),)
+        )
+    assert not (tmp_path / "usd").exists()
+
+
+def test_an_asset_with_no_default_prim_is_refused(tmp_path):
+    asset = tmp_path / "loose.usda"
+    asset.write_text('#usda 1.0\n\ndef Xform "Tower"\n{\n}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="defaultPrim"):
+        write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(asset)),))
+    assert not (tmp_path / "usd").exists()
