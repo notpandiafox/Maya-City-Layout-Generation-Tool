@@ -30,3 +30,18 @@ add_executable(citylayout_cli cpp/cli/main.cpp)
 target_link_libraries(citylayout_cli PRIVATE citylayout_core)
 # $<1:...> stops multi-config generators (Visual Studio) adding a Release/ folder.
 set_target_properties(citylayout_cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}/bin>)
+
+# The Maya node, cityLayout.mll, with MSVC when Maya 2027's devkit is here (not on CI).
+set(MAYA_LOCATION "$ENV{MAYA_LOCATION}")
+if(NOT MAYA_LOCATION)
+  set(MAYA_LOCATION "C:/Program Files/Autodesk/Maya2027")
+endif()
+if(MSVC AND EXISTS "${MAYA_LOCATION}/include/maya/MFnPlugin.h" AND EXISTS "${MAYA_LOCATION}/lib/OpenMaya.lib")
+  add_library(cityLayout SHARED cpp/node/plugin.cpp)
+  target_include_directories(cityLayout SYSTEM PRIVATE "${MAYA_LOCATION}/include")
+  target_compile_definitions(cityLayout PRIVATE NT_PLUGIN REQUIRE_IOSTREAM _USE_MATH_DEFINES)
+  target_link_libraries(cityLayout PRIVATE citylayout_core
+    "${MAYA_LOCATION}/lib/OpenMaya.lib" "${MAYA_LOCATION}/lib/Foundation.lib")
+  set_target_properties(cityLayout PROPERTIES SUFFIX ".mll"
+    RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}/plug-ins>)
+endif()

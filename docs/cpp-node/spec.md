@@ -30,8 +30,8 @@ Two parts, kept apart so most of it is tested without Maya:
 5. **Outputs:** the grid angle, the blocks' corners (the street ground is drawn from them), and
    per lot its id, corners and influence, and per box its lot id, center, width, depth and
    height. Each box's turn is the grid angle. Plus `fit_angle`, the angle `generate()` would
-   pick for the outline now (Create city and Refit grid use it). Plus `ok` and `message`: on
-   bad input `ok` is false, `message` says why, and the outputs keep the last good layout
+   pick for the outline now (Create city and Refit grid use it). Plus `ok` and `error_message`: on
+   bad input `ok` is false, `error_message` says why, and the outputs keep the last good layout
    (Maya tool spec req 4).
 6. The curve is sampled with the same Maya API calls and parameters as the Python Maya tool, so
    both see the same outline.
