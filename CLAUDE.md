@@ -61,17 +61,23 @@ python -m venv .venv
 # tests on usd-core 25.11 (requirements-usd.txt) in a Python 3.13 job.
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" tools/usd_tests.py
 
-# C++ code: build tools pinned in requirements-cpp.txt; MinGW g++ here until Visual Studio is in.
-# CI builds on GCC (with gcovr, failing below 100% of cpp/core lines) and MSVC.
+# C++ code: build tools pinned in requirements-cpp.txt, compiler Build Tools for Visual Studio 2022.
+# The build makes the CLI and, with Maya 2027's devkit here, build/plug-ins/cityLayout.mll, which
+# tests_maya/test_cpp_node.py needs: build before the mayapy tests. CI builds on GCC (with gcovr,
+# failing below 100% of cpp/core lines) and MSVC, without the node.
 .venv/Scripts/python -m pip install -r requirements-cpp.txt
-.venv/Scripts/cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
-.venv/Scripts/cmake --build build
+.venv/Scripts/cmake -S . -B build
+.venv/Scripts/cmake --build build --config Release
 .venv/Scripts/python -m pytest tests_cpp                  # fails if build/bin/citylayout_cli is missing
 
 # speed: a 500-lot city under 50 ms, in Maya's Python (by hand; GitHub has no Maya)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_generate.py
 # and one live update of it in Maya (generate plus redraw) under 100 ms
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
+
+# speed: the C++ core lays out that city (500 lots) under 2 ms and a 5,000-lot one under 20 ms,
+# timed inside the Release-built citylayout_cli (by hand)
+.venv/Scripts/python bench/bench_cpp.py
 
 # speed: exporting that city with 20 placements to USD under 2 s, on Maya's USD (by hand)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_usd.py

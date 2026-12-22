@@ -28,11 +28,11 @@ Maya tool: `scene._layout` reads the node's outputs when the C++ node is loaded.
 | Build tools | `requirements-cpp.txt`: pinned `cmake`, `ninja`, `gcovr` from pip | Nothing is installed by hand except Visual Studio |
 | Local compiler before VS | MinGW g++ 12.2, already on this PC, for C1–C6 | Core work can start before Visual Studio is installed. Windows CI uses MSVC |
 | Maya compiler | Build Tools for Visual Studio 2022, latest 17.14.x (toolset v143), "Desktop development with C++", Windows SDK 10.0.22621 or newer. Not Visual Studio 2026 | Autodesk's Maya 2027 devkit requirements page asks for VS 2022 17.8.3 or higher. Its Maya 2027 API Update guide (Mar 2026) lists 17.14.13. Its VFX Platform alignment page lists SDK 10.0.22621+. 17.14.x meets all three. No page names a toolset; v143 is what every VS 2022 ships. Checked 2026-12-21 |
-| Node outputs | `ok` (bool), `message` (string), `angle`, `fit_angle`, `lot_ids` (string array), `lot_corners` (8 doubles per lot), `lot_influence`, `box_lot_ids`, `box_centers` (2 per box), `box_widths`, `box_depths`, `box_heights`, `blocks` (8 per block). Not storable | Not storable means a scene saved with either node has only the inputs, which keeps the two nodes swappable |
+| Node outputs | `ok` (bool), `error_message` (string; every Maya node already has a `message` attribute), `angle`, `fit_angle`, `lot_ids` (string array), `lot_corners` (8 doubles per lot), `lot_influence`, `box_lot_ids`, `box_centers` (2 per box), `box_widths`, `box_depths`, `box_heights`, `blocks` (8 per block). Not storable | Not storable means a scene saved with either node has only the inputs, which keeps the two nodes swappable |
 | Node inputs | Exactly the Python node's attributes, same names and types (src/citymaya/node.py). A test compares `listAttr` of the two | Spec req 9 |
 | Units | Curve points and centers go through `MDistance::internalToUI`, as `_sample` and `cmds.getAttr` do in Python | The API works in cm whatever the scene's unit is |
 | Curve sampling | `MFnNurbsCurve` on the `outline` plug's data, 200 params from the knot domain, the same formula as `rules.sample_params` | Spec req 6. C7 checks that the points equal Python's `outline(city)` exactly |
-| Bad input | `compute` catches `LayoutError`, sets `ok` false and `message`, and leaves the other outputs as they were | Spec req 5 |
+| Bad input | `compute` catches `LayoutError`, sets `ok` false and `error_message`, and leaves the other outputs as they were | Spec req 5 |
 | Seed | `int32` in the node (a Maya `kInt`), `int64` in the core and CLI | `shortcut:` seeds past int64 aren't ported. Upgrade if Params ever allows them |
 
 ### 3. Layout
