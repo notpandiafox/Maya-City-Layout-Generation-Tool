@@ -94,6 +94,12 @@ def _paint(city):
     plug.asMObject()  # reading the plug cleans it: live update's cue
     shape = cmds.listConnections(f"{city}.ground", destination=False, shapes=True)[0]
     colors = om.MFnMesh(om.MSelectionList().add(shape).getDagPath(0)).getVertexColors()
+    grid = cmds.getAttr(f"{city}.map_columns") * cmds.getAttr(f"{city}.map_rows")
+    if len(colors) != grid:
+        raise CityError(
+            f"the paint ground's mesh was changed ({len(colors)} vertices, the map grid has "
+            f"{grid}): undo that edit, or delete the paint ground and press Paint ground again"
+        )
     return [paint_value(None if c.r < 0 else (c.r, c.g, c.b)) for c in colors]
 
 
@@ -164,8 +170,10 @@ def create_city(curve):
     warnings = _too_small(layout)
     unit = cmds.currentUnit(query=True, linear=True)
     if unit != "m":
+        size = f"{Params().block_size:g}"
         warnings.append(
-            f"the scene unit is {unit}; the tool's sizes are in meters (block_size 20 = 20 m)"
+            f"the scene unit is {unit}; sizes are read in scene units and the defaults suit "
+            f"meters (block_size {size} is {size} {unit} here)"
         )
     with _one_undo_step("Create city"):
         city = cmds.createNode("cityLayout", name="city")
