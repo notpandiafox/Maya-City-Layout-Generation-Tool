@@ -75,7 +75,7 @@ def city(request):
 
 
 def _set_map(city, values):
-    """The map as a loaded image leaves it. scene.layout copies the image into map_values,
+    """The map as a loaded image leaves it. A redraw copies the image into map_values,
     which is all the C++ node reads, so both are set."""
     for name in ("map_image_values", "map_values"):
         cmds.setAttr(f"{city}.{name}", values, type="doubleArray")

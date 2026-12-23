@@ -155,3 +155,47 @@ def test_one_lost_lot_of_a_building_stops_the_city_naming_only_that_lot(city, as
     live.tick()
     (warning,) = warnings
     assert building.split("|")[-1] in warning and lost_lot in warning and kept_lot not in warning
+
+
+def _delete_streets(_):
+    cmds.delete("cityStreets")
+
+
+def _lock_a_channel(channel):
+    return lambda placement: cmds.setAttr(f"{placement}.{channel}", lock=True)
+
+
+@pytest.mark.parametrize(
+    ("break_it", "message"),
+    [
+        (_delete_streets, "street ground was deleted"),
+        (_lock_a_channel("translateX"), "hall1's translate or rotateY is locked or connected"),
+        (_lock_a_channel("rotateY"), "hall1's translate or rotateY is locked or connected"),
+    ],
+    ids=["deleted streets", "locked translateX", "locked rotateY"],
+)
+def test_a_refused_redraw_moves_no_placement_and_no_box(city, asset, warnings, break_it, message):
+    made = placements.swap(city, _near_middle(city, [(0, 0), (1, 0)]), asset)
+    live.tick()
+    where = [_where(p) for p in made]
+    boxes = {n: cmds.getAttr(f"{n}.matrix") for n in scene.draw.boxes(city).values()}
+    break_it(made[1])  # the first could move, and must not
+    for _ in range(3):  # each redraw used to move them further
+        _turn_grid(city, 2)
+    assert len(warnings) == 1 and message in warnings[0]
+    assert [_where(p) for p in made] == where
+    assert {n: cmds.getAttr(f"{n}.matrix") for n in boxes} == boxes
+
+
+def test_locking_a_placement_whose_channel_is_locked_lets_the_city_go_on(city, asset, warnings):
+    (placement,) = placements.swap(city, _near_middle(city, [(0, 0)]), asset)
+    live.tick()
+    where = _where(placement)
+    cmds.setAttr(f"{placement}.rotateY", lock=True)
+    _turn_grid(city, 5)
+    assert len(warnings) == 1
+    placements.toggle_lock([placement])  # what the warning says to do
+    live.tick()
+    assert _where(placement) == where
+    box = next(iter(scene.draw.boxes(city).values()))
+    assert cmds.getAttr(f"{box}.rotateY") == pytest.approx(-cmds.getAttr(f"{city}.grid_angle"))

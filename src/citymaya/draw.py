@@ -38,10 +38,7 @@ _DRAWN = {"boxes": "boxes group", "streets": "street ground"}
 def _linked(city, attribute):
     linked = cmds.listConnections(f"{city}.{attribute}", destination=False)
     if not linked:
-        raise CityError(
-            f"the city's {_DRAWN[attribute]} was deleted: undo the delete, or delete the city and "
-            "make it again"
-        )
+        raise CityError(f"the city's {_DRAWN[attribute]} was deleted: undo the delete")
     return cmds.ls(linked, long=True)[0]
 
 
@@ -105,18 +102,28 @@ def _ground(parent, blocks):
     _show(parent, bool(counts))
 
 
-def update(city, layout, hidden=frozenset()):
-    """Redraws the city's boxes and ground to show a layout, but for the `hidden` lots' boxes."""
-    streets = _linked(city, "streets")  # refuses a deleted one before anything changes
-    have = boxes(city)
+def ready(city, layout):
+    """What update() draws a layout with: (street ground, {lot id: box node}, the cube, lot ids
+    with no box yet). Refuses, before anything changes, what update() couldn't draw with."""
+    streets, have, cube = _linked(city, "streets"), boxes(city), None
     missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
     if missing:
         cube = next((n for n in _children(city) if n not in have.values()), None)
         if cube is None:
-            raise CityError(
-                "the city's hidden cube cityBox was deleted: undo the delete, or delete the city "
-                "and make it again"
-            )
+            raise CityError("the city's hidden cube cityBox was deleted: undo the delete")
+    free = om.MPlug.kFreeToChange
+    for node in (streets, *have.values()):
+        if om.MFnDagNode(_path(node)).findPlug("visibility", False).isFreeToChange() != free:
+            name = node.split("|")[-1]
+            raise CityError(f"{name}'s visibility is locked or connected: free it")
+    return streets, have, cube, missing
+
+
+def update(drawing, layout, hidden=frozenset()):
+    """Redraws boxes and ground, from ready(), to show a layout, but for the `hidden` lots'
+    boxes."""
+    streets, have, cube, missing = drawing
+    if missing:
         with _undo_off():
             for lot_id in missing:
                 have[lot_id] = _new_box(cube, lot_id)
@@ -137,7 +144,7 @@ def create(city, layout):
     ground = cmds.createNode("transform", name="cityStreets")
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
     cmds.connectAttr(f"{ground}.message", f"{city}.streets")
-    update(city, layout)
+    update(ready(city, layout), layout)
 
 
 def paint_ground(grid):

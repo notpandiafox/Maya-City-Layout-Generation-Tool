@@ -168,3 +168,13 @@ def test_a_reshaped_paint_ground_is_refused_until_undone(city, ground, image):
         scene.redraw(city)
     cmds.undo()
     assert scene.redraw(city) == []
+
+
+def test_a_refused_redraw_leaves_the_stored_map_alone(city, ground):
+    before = scene.painted_map(city)
+    cmds.setAttr(f"{city}.block_size", -5.0)
+    _paint(city, ground, (0, 0), 40, (1, 1, 1))
+    assert scene.painted_map(city) == before
+    cmds.setAttr(f"{city}.block_size", 20.0)
+    live.tick()
+    assert scene.painted_map(city) != before

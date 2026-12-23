@@ -45,6 +45,8 @@ def _redraw(city, key):
         message = "; ".join(scene.redraw(city))
     except CityError as error:
         message = str(error)
+    except Exception as error:  # the timer's only boundary: a traceback here would repeat
+        message = f"the update failed ({type(error).__name__}: {error})"
     if message and message != _warned.get(key):
         cmds.warning(f"{city}: {message}")
     _warned[key] = message

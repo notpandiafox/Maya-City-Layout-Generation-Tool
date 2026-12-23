@@ -263,3 +263,14 @@ def test_one_building_across_a_street_is_refused(city, tower):
     with pytest.raises(CityError, match="street between blocks"):
         placements.swap(city, [boxes[left], boxes[right]], tower, one_building=True)
     assert placements.find(city) == []
+
+
+def test_one_building_refuses_a_lot_whose_box_is_gone(city, tower):
+    before = {box.lot_id for box in layout(city).boxes}
+    cmds.setAttr(f"{city}.min_density", 0.0)  # fewer lots are built on
+    live.tick()
+    now = layout(city)
+    empty = min(before & {lot.id for lot in now.lots} - {box.lot_id for box in now.boxes})
+    with pytest.raises(CityError, match=f"no box stands on {empty} now"):
+        placements.swap(city, [scene.draw.boxes(city)[empty]], tower, one_building=True)
+    assert placements.find(city) == []

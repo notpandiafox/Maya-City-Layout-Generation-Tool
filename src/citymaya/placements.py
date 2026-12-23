@@ -118,16 +118,16 @@ def swap(city, nodes, asset, one_building=False):
     lot_ids = selected_lots(city, nodes)
     conversion = _conversion(asset)
     drawn = scene.layout(city)
+    boxed = {box.lot_id for box in drawn.boxes}
+    gone = [lot_id for lot_id in lot_ids if lot_id not in boxed]
+    if gone:
+        raise CityError(f"no box stands on {', '.join(gone)} now")
     if one_building:
         lots = lot_rectangle(lot_ids, drawn)[0]
         with scene._one_undo_step("Swap"):
             made = [_new(city, asset, conversion, lot_frame(lots, drawn), lots, locked=False)]
             cmds.select(made)
         return made
-    boxed = {box.lot_id for box in drawn.boxes}
-    gone = [lot_id for lot_id in lot_ids if lot_id not in boxed]
-    if gone:
-        raise CityError(f"no box stands on {', '.join(gone)} now")
     with scene._one_undo_step("Swap"):
         made = [
             _new(city, asset, conversion, lot_frame([i], drawn), [i], locked=False) for i in lot_ids

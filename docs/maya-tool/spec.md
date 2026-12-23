@@ -36,10 +36,10 @@ It only triggers actions; all state lives in the scene, so closing it changes no
    a setting. No button press.
 3. Boxes are output: an edit made directly to a box is overwritten by the next update.
 4. When the input is bad (open curve, self-crossing, bad setting), the last good city stays
-   and a warning says why. It recovers when the input is fixed. Deleting the curve, a center or
+   and a warning says why. It recovers when the input is fixed. Deleting the curve or
    what the city drew (its boxes group, hidden cube or street ground), or changing the paint
-   ground's mesh, is bad input too: the warning says to undo it. A deleted center no longer
-   pulls the city. A refused update changes nothing in the scene, assets included.
+   ground's mesh, is bad input too: the warning says to undo it. Deleting a center is a normal
+   edit: it stops pulling the city. A refused update changes nothing in the scene, assets included.
    Only the city's own nodes count, found by their links to it: a copy of a box, or anything
    else put under the city's groups, is never drawn or moved, and a copied box gets a warning.
 5. An outline too small for any lot shows a warning naming `block_size`.

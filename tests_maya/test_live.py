@@ -119,3 +119,29 @@ def test_a_city_brought_back_by_redo_or_undo_still_updates(city):
     assert_drawn(city, layout(city))
     assert draw.boxes(city)
     assert cmds.objExists(curve)
+
+
+def test_a_deleted_center_stops_pulling_and_undoing_the_delete_brings_it_back(city):
+    alone = layout(city)
+    center = scene.add_center(city)
+    cmds.move(100, 0, 0, center, absolute=True)
+    live.tick()
+    pulled = layout(city)
+    assert pulled != alone
+    cmds.delete(center)
+    live.tick()
+    assert_drawn(city, alone)
+    cmds.undo()
+    live.tick()
+    assert_drawn(city, pulled)
+
+
+def test_an_unexpected_error_is_one_warning_naming_the_city(city, warnings, monkeypatch):
+    def broken(_):
+        raise RuntimeError("Maya said no")
+
+    monkeypatch.setattr(scene, "redraw", broken)
+    for seed in (5, 6):
+        cmds.setAttr(f"{city}.seed", seed)
+        live.tick()
+    assert warnings == [f"{city}: the update failed (RuntimeError: Maya said no)"]
