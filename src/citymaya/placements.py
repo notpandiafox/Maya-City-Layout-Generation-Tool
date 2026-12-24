@@ -5,7 +5,8 @@ A placement is a transform under `cityPlacements`, linked to the city's `placeme
 frame (x, z, grid angle) it was last set from, which live update moves it with, and `extent`:
 the asset's bounding box along its own axes in scene units, (x0, x1, z0, z1, height). Its
 translate and rotateY are where it stands; its scale, shear, rotateX and rotateZ are locked, as
-is the group's transform. Under it, a locked transform converts the asset's units and up axis,
+is the group's transform. Its footprint comes from its world matrix, so a parent, a pivot or an
+offset matrix counts too. Under it, a locked transform converts the asset's units and up axis,
 over a mayaUSD stage shape showing the file.
 """
 
@@ -44,9 +45,11 @@ def _conversion(asset):
     return (*asset_conversion(meters, up_axis), extent)
 
 
-def _lock(node, attributes):
-    for attribute in attributes:
-        cmds.setAttr(f"{node}.{attribute}", lock=True)
+# Everything that places a transform under its parent.
+_WHOLE_TRANSFORM = (
+    *("translate", "rotate", "scale", "shear", "rotateAxis", "rotatePivot", "scalePivot"),
+    *("rotatePivotTranslate", "scalePivotTranslate", "offsetParentMatrix", "inheritsTransform"),
+)
 
 
 def _group(city):
@@ -54,7 +57,7 @@ def _group(city):
     if linked:
         return linked[0]
     group = cmds.createNode("transform", name="cityPlacements")
-    _lock(group, ("translate", "rotate", "scale", "shear"))
+    draw.lock(group)
     cmds.connectAttr(f"{group}.message", f"{city}.placement_group")
     return group
 
@@ -76,19 +79,19 @@ def _new(city, asset, conversion, frame, lot_ids, locked):
     cmds.setAttr(f"{placement}.extent", conversion[2], type="doubleArray")
     cmds.setAttr(f"{placement}.translate", frame[0], 0, frame[1])
     cmds.setAttr(f"{placement}.rotateY", -frame[2])
-    # Footprints read only translate and rotateY, so nothing else may change.
-    _lock(placement, ("scale", "shear", "rotateX", "rotateZ"))
+    # An asset only moves and turns on the ground: its footprint can't show anything else.
+    draw.lock(placement, ("scale", "shear", "rotateX", "rotateZ"))
     scale, turn_x, _ = conversion
     units = cmds.createNode("transform", name=f"{name}Units", parent=placement)
     cmds.setAttr(f"{units}.scale", scale, scale, scale)
     cmds.setAttr(f"{units}.rotateX", turn_x)
-    _lock(units, ("translate", "rotate", "scale"))
+    draw.lock(units, _WHOLE_TRANSFORM)
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")
     index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
     cmds.connectAttr(f"{placement}.locked", f"{city}.placements[{index}]")
-    cmds.connectAttr(f"{placement}.matrix", f"{city}.placement_matrices[{index}]")
+    cmds.connectAttr(f"{placement}.worldMatrix[0]", f"{city}.placement_matrices[{index}]")
     return cmds.ls(placement, long=True)[0]
 
 

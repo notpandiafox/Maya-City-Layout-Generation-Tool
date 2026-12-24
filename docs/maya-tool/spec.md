@@ -71,7 +71,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
     from any source (a pivot, a parent, a rotate axis, an offset matrix) stops the city with a
     warning naming the asset. An asset's scale, shear, rotateX and rotateZ are locked, and so
     are the transforms of the city's groups and the paint ground. Edits inside an asset's USD
-    stage are refused, where mayaUSD allows it (M14's spike).
+    stage are refused: the city keeps every asset's USD layers locked, so an asset file is
+    edited in a scene without the city.
 14. **Fit warning:** after a swap, warn if the asset's width, depth or height differs from the
     box's by more than `fit_tolerance`. A one-building swap compares against its rectangle's
     footprint and its tallest box.
@@ -143,7 +144,7 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | How an unlocked asset follows its lot | As a child of a lot frame the city moves, as in the USD export, so undo is always exact |
 | A copied asset (Ctrl+D) | Joins the city as a locked free placement |
 | Where an asset's size comes from | Its file, read again on open and before Export USD |
-| Edits inside an asset's USD stage | Refused if mayaUSD's layer locking allows it cleanly (M14's spike), else a known limit |
+| Edits inside an asset's USD stage | Refused: each redraw locks the asset's USD layers (M14's spike) |
 
 ### Out of scope
 USD export and the `mayapy` run (their own spec, `docs/usd-export/spec.md`), road and

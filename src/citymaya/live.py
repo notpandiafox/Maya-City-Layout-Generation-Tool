@@ -30,6 +30,7 @@ def _watch(node, *_):
             om.MNodeMessage.addNodeDestroyedCallback(node, lambda *_: _forget(key)),
         ]
         _watched[key] = (handle, ids)
+        _pending.add(key)  # opening a scene dirties nothing, but its assets' stages need locking
 
 
 def _forget(key):
@@ -58,7 +59,9 @@ def tick(*_):
         key = _pending.pop()
         handle, _ = _watched[key]
         if handle.isValid():  # a deleted city waits in the undo queue: skip it
+            changed = cmds.file(query=True, modified=True)
             _redraw(om.MFnDependencyNode(handle.object()).name(), key)
+            cmds.file(modified=changed)  # only an edit asks to be saved, not the redraw after it
             _pending.discard(key)  # the redraw stored the painted map on the city: not a change
 
 

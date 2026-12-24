@@ -108,6 +108,20 @@ def test_a_reopened_city_still_updates(city, tmp_path):
     assert_drawn(city, layout(city))
 
 
+def test_opening_a_city_doesnt_mark_the_scene_as_changed(city, tmp_path):
+    path = str(tmp_path / "city.ma")
+    cmds.file(rename=path)
+    cmds.file(save=True, type="mayaAscii")
+    cmds.file(new=True, force=True)
+    cmds.file(path, open=True, force=True)
+    live.tick()
+    assert not cmds.file(query=True, modified=True)  # or Maya asks to save on closing
+    (city,) = cmds.ls(type="cityLayout")
+    cmds.setAttr(f"{city}.block_size", 25)
+    live.tick()
+    assert cmds.file(query=True, modified=True)
+
+
 def test_a_city_brought_back_by_redo_or_undo_still_updates(city):
     curve = cmds.listConnections(f"{city}.outline", destination=False)[0]
     cmds.delete(city)

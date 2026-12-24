@@ -7,6 +7,7 @@ from helpers import assert_faces_point_up
 
 from citylayout import Box
 from citymaya.rules import (
+    CityError,
     asset_conversion,
     box_transform,
     combine_map,
@@ -19,6 +20,7 @@ from citymaya.rules import (
     paint_value,
     sample_image,
     sample_params,
+    world_yaw,
 )
 
 
@@ -210,3 +212,26 @@ def test_a_footprint_leaves_a_polygon_a_thin_slit_cuts_through():
     """No corner is outside and no polygon corner is inside, but its edges cross the slit."""
     slit = [(0, 0), (10, 0), (10, 10), (5.01, 10), (5.01, -5), (4.99, -5), (4.99, 10), (0, 10)]
     assert leaves(_rect(1.0, 9.0, 4.0, 6.0), slit) is True
+
+
+def _turned(degrees):
+    """The world matrix, row by row, of a node at rotateY = degrees and a far translate."""
+    rows = [_maya_rotate_y(axis, degrees) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+    return [v for row in rows for v in (*row, 0.0)] + [5e4, 12.0, -3e4, 1.0]
+
+
+@pytest.mark.parametrize("degrees", [0, 33, 90, 179, -90, -145.5])
+def test_a_ground_turn_is_read_back_from_the_world_matrix(degrees):
+    assert world_yaw("hall1", _turned(degrees)) == pytest.approx(degrees)
+
+
+@pytest.mark.parametrize(
+    ("index", "change"),
+    [(0, 0.001), (1, 0.001), (2, 0.001), (4, 0.001), (5, 0.001), (6, 0.001), (8, 0.001),
+     (9, 0.001), (10, 0.001), (5, -2.0)],
+)  # fmt: skip
+def test_any_tilt_scale_or_shear_is_refused_by_name(index, change):
+    matrix = _turned(33)
+    matrix[index] += change
+    with pytest.raises(CityError, match="hall1 is tilted, scaled or sheared"):
+        world_yaw("hall1", matrix)

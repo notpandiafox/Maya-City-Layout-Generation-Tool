@@ -236,5 +236,6 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
 - **Scenes saved before M11** keep unlocked scale on their placements. There are no real users
   yet, so they aren't migrated.
 - **Scenes saved before M15** have no lot frames. They aren't migrated either.
-- **Locking an asset's USD layers** (M14's spike) may not stop every edit inside its stage. If it
-  doesn't, that stays a known limit.
+- **Locking an asset's USD layers:** M14's spike showed move, rotate, hide, delete and attribute
+  edits all refused. mayaUSD doesn't save the locks with the scene, so each redraw sets them. An
+  asset's file is locked for the whole scene, so another stage of it there is read-only too.

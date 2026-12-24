@@ -161,6 +161,21 @@ def follow(translate, rotate_y, old, new):
     return (x1 + dx * c - dz * s, z1 + dx * s + dz * c), rotate_y - (a1 - a0)
 
 
+def world_yaw(name, matrix):
+    """The rotateY of a node from its world matrix, 16 values row by row. Refuses any tilt, scale
+    or shear left over, whatever it came from: a footprint can't show it (spec req 13)."""
+    turn = math.degrees(math.atan2(-matrix[2], matrix[0]))
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    axes = (*matrix[0:3], *matrix[4:7], *matrix[8:11])
+    upright = (c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c)
+    if any(abs(a - u) > 1e-5 for a, u in zip(axes, upright, strict=True)):  # 1 mm in 100 m
+        raise CityError(
+            f"{name} is tilted, scaled or sheared (by itself, a parent, its rotate axis or its "
+            "offset matrix), and assets only move and turn on the ground: undo that edit"
+        )
+    return turn
+
+
 def lost_lots(placed, lot_ids):
     """(name, its lots not in `lot_ids`) for each (name, lots) in `placed` missing any (spec
     req 16)."""

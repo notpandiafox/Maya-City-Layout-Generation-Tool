@@ -5,7 +5,7 @@ from pathlib import Path
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import scene
 from citymaya.rules import CityError
 
 
@@ -26,15 +26,15 @@ def _records(city):
 
     return tuple(
         Placement(
-            name=path.split("|")[-1],
-            asset=cmds.getAttr(f"{path}.asset"),
-            translate=tuple(cmds.getAttr(f"{path}.translate")[0]),
-            rotate_y=cmds.getAttr(f"{path}.rotateY"),
-            lot_ids=tuple(cmds.getAttr(f"{path}.lotIds") or ()),
-            locked=cmds.getAttr(f"{path}.locked"),
-            source=path,
+            name=placed.name,
+            asset=cmds.getAttr(f"{placed.path}.asset"),
+            translate=placed.translate,
+            rotate_y=placed.turn,
+            lot_ids=placed.lot_ids,
+            locked=placed.locked,
+            source=placed.path,
         )
-        for path in placements.find(city)
+        for placed in scene.placed(city)
     )
 
 

@@ -2,7 +2,7 @@
 
 import ctypes
 from contextlib import contextmanager
-from dataclasses import fields
+from dataclasses import dataclass, fields
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -23,6 +23,7 @@ from citymaya.rules import (
     paint_value,
     sample_image,
     sample_params,
+    world_yaw,
 )
 
 
@@ -218,24 +219,26 @@ def redraw(city):
     """
     map_values = _map_values(city)
     layout = _generate(city, cmds.getAttr(f"{city}.grid_angle"), map_values)
-    placed = _placed(city)
-    unlocked = [(path, lot_ids) for path, locked, lot_ids, _ in placed if not locked]
-    lost = lost_lots([(path.split("|")[-1], lot_ids) for path, lot_ids in unlocked], _ids(layout))
+    stands = placed(city)
+    lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))
     if lost:
         named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
         raise CityError(
             f"this edit removes lots under unlocked placements ({named}), so the city stopped: "
             "lock or remove those placements, or undo the edit"
         )
-    moves = _moves(placed, layout)
+    moves = _moves(stands, layout)
     drawing = draw.ready(city, layout)
+    _lock_stages(stands)
     # From here on it only writes.
     _store_map(city, map_values)
-    _follow(moves)
-    stands = _stands(city, placed)
+    if moves:
+        _follow(moves)
+        stands = placed(city)
     hidden = set()
-    for _, locked, lot_ids, corners in stands:  # spec req 11
-        hidden.update(lot_ids if lot_ids and not locked else covered(corners, layout.boxes))
+    for p in stands:  # spec req 11
+        on_lots = p.lot_ids and not p.locked
+        hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
     draw.update(drawing, layout, hidden)
     shape = parse_outline(outline(city)) if stands else ()
     return _too_small(layout) + _street_warnings(stands, layout, shape)
@@ -250,64 +253,96 @@ def _ids(layout):
     return {lot.id for lot in layout.lots}
 
 
-def _placed(city):
-    """(long path, locked, lot ids, link index) of each placement. Reading each link's value
-    cleans it, so the next lock change dirties the city again."""
-    plug = _plug(city, "placements")
-    placed = []
-    for index in plug.getExistingArrayAttributeIndices():
-        link = plug.elementByLogicalIndex(index)
-        if link.isDestination:  # a removed placement leaves its element unlinked
-            path = om.MFnDagNode(link.source().node()).fullPathName()
-            placed.append((path, link.asBool(), cmds.getAttr(f"{path}.lotIds") or [], index))
-    return placed
+@dataclass(frozen=True)
+class Placed:
+    """One placement as it stands in the world, in scene units."""
+
+    path: str  # long
+    locked: bool
+    lot_ids: tuple[str, ...]  # empty for a free placement
+    translate: tuple[float, float, float]
+    turn: float  # rotateY
+    extent: tuple[float, ...]  # citylayout.footprint's
+
+    @property
+    def name(self):
+        return self.path.split("|")[-1]
+
+    @property
+    def corners(self):
+        x, _, z = self.translate
+        return footprint(self.extent, (x, z), self.turn)
 
 
-def _stands(city, placed):
-    """(name, locked, lot ids, footprint corners) of each placement where it stands now. Reading
-    its matrix link cleans it, so the next move dirties the city again."""
-    matrices = _plug(city, "placement_matrices")
-    stands = []
-    for path, locked, lot_ids, index in placed:
-        matrices.elementByLogicalIndex(index).asMObject()
-        x, _, z = cmds.getAttr(f"{path}.translate")[0]
-        corners = footprint(cmds.getAttr(f"{path}.extent"), (x, z), cmds.getAttr(f"{path}.rotateY"))
-        stands.append((path.split("|")[-1], locked, lot_ids, corners))
-    return stands
+def placed(city):
+    """The city's placements where they stand now. Refuses a tilted, scaled or sheared one.
+
+    Reading each one's links cleans them, so its next move or lock change dirties the city again.
+    """
+    links, matrices = _plug(city, "placements"), _plug(city, "placement_matrices")
+    to_ui, found = om.MDistance.internalToUI, []  # a matrix is in centimeters
+    for index in links.getExistingArrayAttributeIndices():
+        link = links.elementByLogicalIndex(index)
+        if not link.isDestination:  # a removed placement leaves its element unlinked
+            continue
+        path = om.MFnDagNode(link.source().node()).fullPathName()
+        world = om.MFnMatrixData(matrices.elementByLogicalIndex(index).asMObject()).matrix()
+        found.append(
+            Placed(
+                path=path,
+                locked=link.asBool(),
+                lot_ids=tuple(cmds.getAttr(f"{path}.lotIds") or ()),
+                translate=tuple(to_ui(world.getElement(3, axis)) for axis in range(3)),
+                turn=world_yaw(path.split("|")[-1], tuple(world)),
+                extent=tuple(cmds.getAttr(f"{path}.extent")),
+            )
+        )
+    return found
+
+
+def _lock_stages(stands):
+    """Makes each asset's USD layers read-only, so nothing moves inside its stage (spec req 13).
+    Maya doesn't save that with the scene, nor keep it on a copy, so every redraw sets it."""
+    for one in stands:
+        for shape in cmds.ls(one.path, dag=True, type="mayaUsdProxyShape", long=True):
+            from mayaUsd import ufe  # here, as only a stage shape means its plug-in is loaded
+
+            for layer in ufe.getStage(shape).GetLayerStack():
+                layer.SetPermissionToEdit(False)
 
 
 def _street_warnings(stands, layout, shape):
     """A warning for each placement reaching past its block or the outline (spec req 15)."""
     here, warnings = _ids(layout), []
-    for name, _, lot_ids, corners in stands:
-        if lot_ids and here.issuperset(lot_ids):
-            center = lot_frame(lot_ids, layout)[:2]
+    for p in stands:
+        if p.lot_ids and here.issuperset(p.lot_ids):
+            center = lot_frame(p.lot_ids, layout)[:2]
             block = next(b for b in layout.blocks if point_in_polygon(center, b))
-            if leaves(corners, block):
-                warnings.append(f"{name} leaves its block")
-        if leaves(corners, shape):
-            warnings.append(f"{name} leaves the outline")
+            if leaves(p.corners, block):
+                warnings.append(f"{p.name} leaves its block")
+        if leaves(p.corners, shape):
+            warnings.append(f"{p.name} leaves the outline")
     return warnings
 
 
-def _moves(placed, layout):
+def _moves(stands, layout):
     """(path, new frame, new translate, new rotateY) of each placement whose lots moved; a locked
     one's last two are None. Refuses an unlocked one that can't be moved."""
     here, moves = _ids(layout), []
-    for path, locked, lot_ids, _ in placed:
-        if not lot_ids or not here.issuperset(lot_ids):
+    for p in stands:
+        if not p.lot_ids or not here.issuperset(p.lot_ids):
             continue
-        old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(lot_ids, layout)
+        path = p.path
+        old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(p.lot_ids, layout)
         if old == new:
             continue
-        if locked:
+        if p.locked:
             moves.append((path, new, None, None))
             continue
         if not all(cmds.getAttr(f"{path}.{a}", settable=True) for a in ("translate", "rotateY")):
-            name = path.split("|")[-1]
             raise CityError(
-                f"{name}'s translate or rotateY is locked or connected, so it can't follow its "
-                f"lot: free it, or press Lock / Unlock on {name}"
+                f"{p.name}'s translate or rotateY is locked or connected, so it can't follow its "
+                f"lot: free it, or press Lock / Unlock on {p.name}"
             )
         x, y, z = cmds.getAttr(f"{path}.translate")[0]
         (x, z), turn = follow((x, z), cmds.getAttr(f"{path}.rotateY"), old, new)

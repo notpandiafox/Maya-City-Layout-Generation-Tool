@@ -96,6 +96,31 @@ def test_the_export_opens_and_matches_the_scene(city, tmp_path):
     assert list(boxes.GetInvisibleIdsAttr().Get()) == sorted(box_id(i) for i in hidden)
 
 
+def _regroup(city, **moved):
+    """Puts the free tower under a group moved this way. Returns the tower's new path."""
+    (free,) = [p for p in placements.find(city) if not cmds.getAttr(f"{p}.lotIds")]
+    group = cmds.createNode("transform")
+    cmds.xform(group, **moved)
+    return cmds.ls(cmds.parent(free, group, relative=True), long=True)[0]
+
+
+def test_an_asset_moved_by_a_parent_exports_where_it_shows(city, tmp_path):
+    free = _regroup(city, translation=(20, 3, 5), rotation=(0, 40, 0))
+    export.export(city, tmp_path / "out")
+    stage = _open(tmp_path / "out")  # kept: a prim dies with its stage
+    prim = _placed(stage)[free]
+    bound = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default"]).ComputeWorldBound(prim)
+    box = bound.ComputeAlignedRange()
+    assert (*box.min, *box.max) == pytest.approx(cmds.exactWorldBoundingBox(free), abs=1e-3)
+
+
+def test_the_export_refuses_a_tilted_asset(city, tmp_path):
+    _regroup(city, rotation=(10, 0, 0))
+    with pytest.raises(CityError, match="is tilted, scaled or sheared"):
+        export.export(city, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 def test_the_export_is_refused_while_the_city_is_stopped_on_a_lost_lot(city, tmp_path):
     cmds.setAttr(f"{city}.lots_per_side", 1)  # the swaps' lots (a, b) = (0, 1), (1, 1) are gone
     live.tick()

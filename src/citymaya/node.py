@@ -3,8 +3,8 @@
 Its inputs are connected, not copied: the curve's world-space shape into `outline`, each center's
 world position into `centers`, the paint ground's mesh into `ground`. `boxes` and `streets` link
 to what the city drew, `placement_group` to the group of placements. Each placement's `locked`
-feeds one of `placements`, and its matrix the same element of `placement_matrices`, so linking,
-unlinking, locking, unlocking or moving one dirties the city.
+feeds one of `placements`, and its world matrix the same element of `placement_matrices`, so
+linking, unlinking, locking, unlocking or moving one, or a parent of it, dirties the city.
 The map is stored as `map_origin_x`, `map_origin_z`, `map_cell`, `map_columns`, `map_rows` and
 `map_values` (row by row along z), so a compute node can read it as is. A loaded map image keeps
 its file path in `map_image` and its values in `map_image_values`.

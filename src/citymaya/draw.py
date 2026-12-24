@@ -32,6 +32,12 @@ def _show(node, visible):
     om.MFnDagNode(_path(node)).findPlug("visibility", False).setBool(visible)
 
 
+def lock(node, attributes=("translate", "rotate", "scale", "shear")):
+    """Locks a node's attributes, its transform's by default."""
+    for attribute in attributes:
+        cmds.setAttr(f"{node}.{attribute}", lock=True)
+
+
 _DRAWN = {"boxes": "boxes group", "streets": "street ground"}
 
 
@@ -142,6 +148,8 @@ def create(city, layout):
     cube = cmds.parent(cube, group)[0]
     cmds.setAttr(f"{cube}.visibility", False)  # the cube every box instances
     ground = cmds.createNode("transform", name="cityStreets")
+    lock(group)
+    lock(ground)
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
     cmds.connectAttr(f"{ground}.message", f"{city}.streets")
     update(ready(city, layout), layout)
@@ -156,6 +164,7 @@ def paint_ground(grid):
     origin, cell, columns, rows = grid
     ground = cmds.createNode("transform", name="cityGround")
     cmds.setAttr(f"{ground}.translateY", cell / 5)  # the cell is block_size / 4
+    lock(ground)
     shape = _mesh(ground, *paint_plane(origin, cell, columns, rows), "cityGroundShape")
     mesh = om.MFnMesh(_path(shape))
     mesh.setVertexColors([om.MColor((0.5, 0.5, 0.5))] * mesh.numVertices, range(mesh.numVertices))
