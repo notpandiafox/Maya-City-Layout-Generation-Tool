@@ -1,7 +1,8 @@
 """C7: the C++ node, build/plug-ins/cityLayout.mll, computes what the Python generator does.
 
-It registers the same node type as cityLayoutPlugin.py, so each test unloads that one first.
-The .mll must be built first (see CLAUDE.md): these tests fail without it, they never skip.
+Each test loads the .mll by itself, without cityLayoutPlugin.py, and compares it with Python's
+generate() called directly (scene.layout reads the C++ node's outputs). The .mll must be built
+first (see CLAUDE.md): these tests fail without it, they never skip.
 """
 
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from drawn import grid_angle
 from maya import cmds
 
+from citylayout import LayoutError, generate
 from citymaya import scene
 from citymaya.node import settings
 from citymaya.rules import CityError
@@ -42,8 +44,11 @@ def _attributes():
 
 
 @pytest.fixture
-def python_node():
+def python_node(monkeypatch):
     """listAttr, types and defaults of the Python node, read before it's unloaded."""
+    monkeypatch.setenv("CITYLAYOUT_NODE", "python")
+    cmds.unloadPlugin("cityLayoutPlugin")
+    cmds.loadPlugin("cityLayoutPlugin")
     return _attributes()
 
 
@@ -85,15 +90,22 @@ def _centers(city):
     return cmds.listConnections(f"{city}.centers", destination=False)
 
 
+def _generate(city, angle):
+    """Python's generate() on the city's inputs, as the Python node's scene.layout calls it."""
+    return generate(
+        scene.outline(city), scene.centers(city), scene.params(city), scene.painted_map(city), angle
+    )
+
+
 def _python(city):
     """The outputs, as Python's generate() gives them for the city's inputs."""
-    layout = scene.layout(city)
+    layout = _generate(city, grid_angle(city))
     flat = [c for lot in layout.lots for corner in lot.corners for c in corner]
     return {
         "ok": True,
         "error_message": "",
         "angle": layout.angle,
-        "fit_angle": scene._layout(city, None).angle,
+        "fit_angle": _generate(city, None).angle,
         "lot_ids": [lot.id for lot in layout.lots],
         "lot_corners": flat,
         "lot_influence": [lot.influence for lot in layout.lots],
@@ -172,8 +184,8 @@ def _curve(city):
 
 
 def _python_message(city):
-    with pytest.raises(CityError) as refused:
-        scene.layout(city)
+    with pytest.raises((LayoutError, CityError)) as refused:
+        _generate(city, grid_angle(city))
     return str(refused.value)
 
 

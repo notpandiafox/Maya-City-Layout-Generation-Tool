@@ -20,7 +20,7 @@ _spec.loader.exec_module(regenerate)
 
 
 def _layout(city):
-    return scene._layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    return scene.layout(city)
 
 
 def _lots(layout):

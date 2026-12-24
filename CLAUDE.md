@@ -53,8 +53,9 @@ python -m venv .venv
 # once: the same test tools for Maya's Python, into out/mayadeps (Maya's install is never changed)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" -m pip install --target out/mayadeps -r requirements-dev.txt
 
-# Maya code: tests_maya/ in mayapy, failing below 100% of the Maya-only files (by hand; GitHub
-# has no Maya). Those files are listed once, as the coverage `omit` in pyproject.toml.
+# Maya code: tests_maya/ in mayapy, run twice, on the Python node (CITYLAYOUT_NODE=python) and on
+# the C++ node, failing below 100% of the Maya-only files across both (by hand; GitHub has no
+# Maya). Those files are listed once, as the coverage `omit` in pyproject.toml. Needs the build.
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" tools/maya_tests.py
 
 # USD code: tests_usd/ on the USD mayaUSD ships, failing below 100% of cityusd. CI runs the same
@@ -63,7 +64,7 @@ python -m venv .venv
 
 # C++ code: build tools pinned in requirements-cpp.txt, compiler Build Tools for Visual Studio 2022.
 # The build makes the CLI and, with Maya 2027's devkit here, build/plug-ins/cityLayout.mll, which
-# tests_maya/test_cpp_node.py needs: build before the mayapy tests. CI builds on GCC (with gcovr,
+# cityLayoutPlugin.py loads in place of the Python node: build before the mayapy tests. CI builds on GCC (with gcovr,
 # failing below 100% of cpp/core lines) and MSVC, without the node.
 .venv/Scripts/python -m pip install -r requirements-cpp.txt
 .venv/Scripts/cmake -S . -B build
