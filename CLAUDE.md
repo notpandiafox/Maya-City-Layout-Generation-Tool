@@ -22,7 +22,7 @@ plan's task list, one task per commit, and stops for the user after each task.
 ## Branches
 
 Nothing is ever committed on `main`. Each phase gets its own branch, named after its `docs/`
-folder: `maya-tool` (M tasks), `usd-export` (U), `cpp-node` (C), and so on for later phases.
+folder: `maya-tool` (M tasks), `usd-export` (U), `cpp-node` (C), `road-meshes` (R), and so on for later phases.
 Doc work that isn't part of a phase's tasks (a new spec or plan) gets a `docs-<topic>` branch.
 Phases run in parallel, so each branch lives in its own git worktree, and no two sessions
 ever share one checkout or switch its branch. Every task commits to its phase's branch and
@@ -37,7 +37,7 @@ then write the code until they pass. After every change, run all four commands b
 isn't done while any of them fails, or while CI on GitHub is red. Once a task touches Maya code,
 the `mayapy` tests below must pass too, once it touches `cityusd`, the USD tests, and once it
 touches `cpp/`, the C++ tests. The current task lists are `docs/maya-tool/plan.md` §4,
-`docs/usd-export/plan.md` §4 and `docs/cpp-node/plan.md` §4.
+`docs/usd-export/plan.md` §4, `docs/cpp-node/plan.md` §4 and `docs/road-meshes/plan.md` §4.
 
 ```bash
 # once: dev tools in a venv (pinned in requirements-dev.txt)
