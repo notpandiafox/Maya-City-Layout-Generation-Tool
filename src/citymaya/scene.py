@@ -7,7 +7,7 @@ from dataclasses import fields
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout import LayoutError, PaintedMap, Params, generate
+from citylayout import Box, Layout, LayoutError, Lot, PaintedMap, Params, generate
 from citylayout.footprint import covered, footprint
 from citylayout.geometry import area_centroid, parse_outline, point_in_polygon
 from citylayout.model import check_params
@@ -122,10 +122,61 @@ def painted_map(city):
     return PaintedMap(origin, cmds.getAttr(f"{city}.map_cell"), rows)
 
 
-def _layout(city, angle):
+def _cpp(city):
+    """True when the city is the C++ node, whose outputs hold its layout."""
+    return cmds.attributeQuery("ok", node=city, exists=True)
+
+
+def _pairs(values):
+    return tuple(zip(values[0::2], values[1::2], strict=True))
+
+
+def _computed(city):
+    """The layout the C++ node computed. Reading `ok` runs its compute, which reads every input
+    and so cleans them: live update's cue, as outline() is for the Python node."""
+    if not cmds.getAttr(f"{city}.ok"):
+        raise CityError(cmds.getAttr(f"{city}.error_message"))
+
+    def get(name):
+        return cmds.getAttr(f"{city}.{name}") or []  # an empty array reads as None
+
+    angle = cmds.getAttr(f"{city}.angle")
+    corners, blocks = _pairs(get("lot_corners")), _pairs(get("blocks"))
+    lots = zip(get("lot_ids"), get("lot_influence"), strict=True)
+    boxes = zip(
+        get("box_lot_ids"),
+        _pairs(get("box_centers")),
+        get("box_widths"),
+        get("box_depths"),
+        get("box_heights"),
+        strict=True,
+    )
+    return Layout(
+        angle,
+        tuple(blocks[i : i + 4] for i in range(0, len(blocks), 4)),
+        tuple(Lot(lot_id, corners[4 * k : 4 * k + 4], f) for k, (lot_id, f) in enumerate(lots)),
+        tuple(Box(lot_id, c, w, d, angle, h) for lot_id, c, w, d, h in boxes),
+    )
+
+
+def _layout(city):
+    """The layout at the city's stored grid angle: the C++ node's outputs, or generate()."""
     _store_map(city)
+    if _cpp(city):
+        return _computed(city)
+    angle = cmds.getAttr(f"{city}.grid_angle")
     with _refused():
         return generate(outline(city), centers(city), params(city), painted_map(city), angle)
+
+
+def _fit_angle(city):
+    """The grid angle generate() picks for the outline now."""
+    if _cpp(city):
+        _computed(city)  # refuses bad input as generate() does
+        return cmds.getAttr(f"{city}.fit_angle")
+    _store_map(city)
+    with _refused():
+        return generate(outline(city), centers(city), params(city), painted_map(city)).angle
 
 
 def _connect_center(city, position):
@@ -198,7 +249,7 @@ def redraw(city):
 
     Raises CityError on bad input, leaving the last good city as it is.
     """
-    layout = _layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    layout = _layout(city)
     placed = _placed(city)
     unlocked = [(path, lot_ids) for path, locked, lot_ids, _ in placed if not locked]
     lost = lost_lots([(path.split("|")[-1], lot_ids) for path, lot_ids in unlocked], _ids(layout))
@@ -220,7 +271,7 @@ def redraw(city):
 
 def layout(city):
     """The layout the city shows: generate() on its inputs, at its stored grid angle."""
-    return _layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    return _layout(city)
 
 
 def _ids(layout):
@@ -292,9 +343,9 @@ def refit_grid(city):
 
     Undo puts grid_angle back; live update then redraws the boxes at it.
     """
-    layout = _layout(city, None)
+    angle = _fit_angle(city)
     with _one_undo_step("Refit grid"):
-        cmds.setAttr(f"{city}.grid_angle", layout.angle)
+        cmds.setAttr(f"{city}.grid_angle", angle)
     return redraw(city)  # moves unlocked placements too, or stops on a lost lot
 
 

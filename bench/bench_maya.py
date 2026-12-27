@@ -79,7 +79,9 @@ def main():
     shown = sum(cmds.getAttr(f"{node}.visibility") for node in draw.boxes(city).values())
     median = statistics.median(times)
     placed = len(placements.find(city))
+    node = "C++" if cmds.attributeQuery("ok", node=city, exists=True) else "Python"
     print(f"{lots} lots, {shown} boxes shown, {vertices} paint vertices, {placed} placements")
+    print(f"the {node} node")
     print(f"median {median:.1f} ms, fastest {min(times):.1f} ms, slowest {max(times):.1f} ms")
     if lots < 500:
         print(f"FAIL: only {lots} lots, the check needs at least 500")
