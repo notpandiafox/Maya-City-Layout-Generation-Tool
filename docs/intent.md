@@ -26,7 +26,8 @@ It's for artists working in Maya and for the pipeline equally. The same generato
   - The sidewalk is raised on each block's edge.
   - Each intersection is its own piece, with painted lines at the intersections.
   - The meshes are rebuilt live, along with the boxes.
-  - In USD they replace the flat street ground in the streets layer. The other layers stay as they are.
+  - The generated roads and sidewalks are a starting point, like the boxes. The artist can replace any road shape, such as the four-way intersection, with their own USD asset, and every matching piece uses it. Regenerating never overwrites that choice.
+  - In USD they replace the flat street ground in the streets layer. The artist's own road shapes are saved with their placements. The other layers stay as they are.
 
 ## For the portfolio
 - A demo video: drawing the curve, moving centers, painting, swapping in buildings, exporting.
