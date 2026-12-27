@@ -13,6 +13,7 @@ from citymaya import scene
 from citymaya.node import NAME
 from citymaya.rules import CityError
 
+STAGE = "mayaUsdProxyShape"
 PERIOD = 0.03  # seconds between timer checks
 
 _callbacks = []  # the plug-in's own callback ids, removed by stop()
@@ -39,6 +40,20 @@ def _forget(key):
     om.MMessage.removeCallbacks(ids)
     _pending.discard(key)
     _warned.pop(key, None)
+
+
+def _added(node, *_):
+    """An asset copied with Ctrl+D dirties no city: it isn't linked to one yet."""
+    if om.MFnDependencyNode(node).typeName == STAGE:
+        _pending.update(_watched)
+
+
+def _removed(node, *_):
+    """An undo of a copy, or of Create city, leaves links no other undo step will cut."""
+    fn = om.MFnDependencyNode(node)
+    if fn.typeName == NAME or fn.hasAttribute("lotFrame"):
+        scene.cut_links(node)
+        _pending.update(_watched)
 
 
 def _redraw(city, key):
@@ -68,6 +83,9 @@ def tick(*_):
 def start():
     """Watches every city node made from now on. The plug-in calls this when it loads."""
     _callbacks.append(om.MDGMessage.addNodeAddedCallback(_watch, NAME))
+    # By a type Maya always has: mayaUSD may not be loaded yet.
+    _callbacks.append(om.MDGMessage.addNodeAddedCallback(_added, "surfaceShape"))
+    _callbacks.append(om.MDGMessage.addNodeRemovedCallback(_removed, "dependNode"))
     _callbacks.append(om.MTimerMessage.addTimerCallback(PERIOD, tick))
 
 

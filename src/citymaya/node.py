@@ -1,10 +1,11 @@
 """The cityLayout node: one attribute per setting, saved with the scene. It computes nothing.
 
 Its inputs are connected, not copied: the curve's world-space shape into `outline`, each center's
-world position into `centers`, the paint ground's mesh into `ground`. `boxes` and `streets` link
-to what the city drew, `placement_group` to the group of placements. Each placement's `locked`
-feeds one of `placements`, and its world matrix the same element of `placement_matrices`, so
-linking, unlinking, locking, unlocking or moving one, or a parent of it, dirties the city.
+world position into `centers`, the paint ground's mesh into `ground`. `boxes`, `streets` and
+`cube` link to what the city drew (`cube` to the shape every box shares), `placement_group` to the
+group of placements. Each placement's `locked` feeds one of `placements`, and its world matrix the
+same element of `placement_matrices`, so linking, unlinking, locking, unlocking or moving one, or
+a parent of it, dirties the city.
 The map is stored as `map_origin_x`, `map_origin_z`, `map_cell`, `map_columns`, `map_rows` and
 `map_values` (row by row along z), so a compute node can read it as is. A loaded map image keeps
 its file path in `map_image` and its values in `map_image_values`.
@@ -60,7 +61,7 @@ class CityLayout(om.MPxNode):
         compound.array = True
         om.MPxNode.addAttribute(centers)
         message = om.MFnMessageAttribute()
-        for name in ("boxes", "streets", "placement_group"):
+        for name in ("boxes", "streets", "cube", "placement_group"):
             om.MPxNode.addAttribute(message.create(name, name))
         placements = numeric.create("placements", "placements", om.MFnNumericData.kBoolean, False)
         numeric.array = True

@@ -273,6 +273,7 @@ def redraw(city):
     map_values = _map_values(city)
     layout = _layout(city, map_values)
     stands = placed(city)
+    copies = _copies(stands)
     lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))
     if lost:
         named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
@@ -282,11 +283,13 @@ def redraw(city):
         )
     moves = _frame_moves(stands, layout)
     drawing = draw.ready(city, layout)
-    _lock_stages(stands)
+    _lock_stages(stands + copies)
     # From here on it only writes.
     _store_map(city, map_values)
-    if moves:
+    if moves or copies:
         with draw._undo_off():
+            for copy in copies:  # before a frame moves with one inside
+                _join(city, copy.path, stands)
             for frame, place in moves:
                 draw.stand(frame, place)
         stands = placed(city)
@@ -294,9 +297,9 @@ def redraw(city):
     for p in stands:  # spec req 11
         on_lots = p.lot_ids and not p.locked
         hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
-    draw.update(drawing, layout, hidden)
+    copied_boxes = draw.update(drawing, layout, hidden)
     shape = parse_outline(outline(city)) if stands else ()
-    return _too_small(layout) + _street_warnings(stands, layout, shape)
+    return _too_small(layout) + copied_boxes + _street_warnings(stands, layout, shape)
 
 
 def layout(city):
@@ -329,30 +332,83 @@ class Placed:
         return footprint(self.extent, (x, z), self.turn)
 
 
+def _stand(path, locked, lot_ids, world):
+    """A placement's record, from its world matrix as 16 numbers, in centimeters."""
+    to_ui = om.MDistance.internalToUI
+    return Placed(
+        path=path,
+        locked=locked,
+        lot_ids=tuple(lot_ids or ()),
+        translate=tuple(to_ui(v) for v in world[12:15]),
+        turn=world_yaw(path.split("|")[-1], world),
+        extent=tuple(cmds.getAttr(f"{path}.extent")),
+    )
+
+
 def placed(city):
     """The city's placements where they stand now. Refuses a tilted, scaled or sheared one.
 
     Reading each one's links cleans them, so its next move or lock change dirties the city again.
     """
-    links, matrices = _plug(city, "placements"), _plug(city, "placement_matrices")
-    to_ui, found = om.MDistance.internalToUI, []  # a matrix is in centimeters
+    links, matrices, found = _plug(city, "placements"), _plug(city, "placement_matrices"), []
     for index in links.getExistingArrayAttributeIndices():
         link = links.elementByLogicalIndex(index)
         if not link.isDestination:  # a removed placement leaves its element unlinked
             continue
         path = om.MFnDagNode(link.source().node()).fullPathName()
         world = om.MFnMatrixData(matrices.elementByLogicalIndex(index).asMObject()).matrix()
-        found.append(
-            Placed(
-                path=path,
-                locked=link.asBool(),
-                lot_ids=tuple(cmds.getAttr(f"{path}.lotIds") or ()),
-                translate=tuple(to_ui(world.getElement(3, axis)) for axis in range(3)),
-                turn=world_yaw(path.split("|")[-1], tuple(world)),
-                extent=tuple(cmds.getAttr(f"{path}.extent")),
-            )
-        )
+        lot_ids = cmds.getAttr(f"{path}.lotIds")
+        found.append(_stand(path, link.asBool(), lot_ids, tuple(world)))
     return found
+
+
+def _copies(stands):
+    """The placements linked to no city, as the locked free ones _join makes them (spec req 18)."""
+    known = {p.path for p in stands}
+    return [
+        _stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]"))
+        for path in cmds.ls("*.lotFrame", objectsOnly=True, long=True)
+        if path not in known
+        and not cmds.listConnections(f"{path}.locked", source=False, type="cityLayout")
+    ]
+
+
+def link(city, path):
+    """Links a placement to the city."""
+    index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
+    cmds.connectAttr(f"{path}.locked", f"{city}.placements[{index}]")
+    cmds.connectAttr(f"{path}.worldMatrix[0]", f"{city}.placement_matrices[{index}]")
+
+
+def cut_links(node):
+    """Cuts what still links a placement and a city when one of them leaves the scene.
+
+    Deleting a node cuts its links, but undoing its creation leaves the ones _join made, which
+    isn't in the undo queue: Maya then crashes once it frees the node. A redo joins it again.
+    """
+    cut = om.MDGModifier()
+    for plug in om.MFnDependencyNode(node).getConnections():
+        for end in (plug, *plug.destinations()):
+            if om.MFnAttribute(end.attribute()).name in ("placements", "placement_matrices"):
+                cut.disconnect(end.source(), end)
+    cut.doIt()
+
+
+def _join(city, path, stands):
+    """Links a copied placement to the city, locked and free, where it stands.
+
+    A copy sits in its original's lot frame, which moves. Taking it out would break undo and redo,
+    which put it back there, and so would writing its translate or rotateY. So it stays, and stops
+    following: the frame's place goes into its offset matrix.
+    """
+    frames = [lot_frame_of(p.path) for p in stands]
+    if any(frame and path.startswith(f"{frame}|") for frame in frames):
+        around = cmds.getAttr(f"{path}.parentMatrix[0]")  # its own offset matrix is in it
+        cmds.setAttr(f"{path}.offsetParentMatrix", around, type="matrix")
+        cmds.setAttr(f"{path}.inheritsTransform", False)
+    cmds.setAttr(f"{path}.lotIds", 0, type="stringArray")
+    cmds.setAttr(f"{path}.locked", True)
+    link(city, path)
 
 
 def _lock_stages(stands):

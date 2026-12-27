@@ -8,7 +8,7 @@ update moves with the lots, so its translate and rotateY are the artist's nudge 
 other they are where it stands; its scale, shear, rotateX and rotateZ are locked, as
 is the group's transform. Its footprint comes from its world matrix, so a parent, a pivot or an
 offset matrix counts too. Under it, a locked transform converts the asset's units and up axis,
-over a mayaUSD stage shape showing the file.
+over a mayaUSD stage shape showing the file. One copied with Ctrl+D is linked by the next redraw.
 """
 
 import re
@@ -112,9 +112,7 @@ def _new(city, asset, conversion, place, lot_ids):
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")
-    index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
-    cmds.connectAttr(f"{placement}.locked", f"{city}.placements[{index}]")
-    cmds.connectAttr(f"{placement}.worldMatrix[0]", f"{city}.placement_matrices[{index}]")
+    scene.link(city, placement)
     return placement
 
 
@@ -194,18 +192,11 @@ def place(city, asset):
     return placement
 
 
-def _owner(path):
-    """The placement `path` is or is under, or None."""
-    parts = path.split("|")
-    for end in range(len(parts), 1, -1):
-        if cmds.attributeQuery("asset", node="|".join(parts[:end]), exists=True):
-            return "|".join(parts[:end])
-    return None
-
-
 def _owners(nodes, action):
-    """The placements among `nodes` or holding them, sorted. Refuses none."""
-    found = {owner for path in cmds.ls(nodes, long=True) if (owner := _owner(path))}
+    """The city's placements among `nodes` or holding them, sorted. Refuses none."""
+    ours = [path for city in cmds.ls(type="cityLayout") for path in find(city)]
+    paths = cmds.ls(nodes, long=True)
+    found = {p for p in ours if any(f"{path}|".startswith(f"{p}|") for path in paths)}
     if not found:
         raise CityError(f"select one or more placements to {action}")
     return sorted(found)

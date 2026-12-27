@@ -125,7 +125,7 @@ MStatus CityLayoutNode::initialize() {
     compound.setArray(true);
     addAttribute(centers);
     MFnMessageAttribute link;
-    for (const char* name : {"boxes", "streets", "placement_group"}) {
+    for (const char* name : {"boxes", "streets", "cube", "placement_group"}) {
         addAttribute(link.create(name, name));
     }
     MObject placements = numeric.create("placements", "placements", MFnNumericData::kBoolean, 0);

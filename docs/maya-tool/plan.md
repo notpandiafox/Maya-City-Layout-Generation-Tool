@@ -200,11 +200,13 @@ deleted. The lost-lot rule and the USD export are unchanged.
 leave the asset exactly where it was; Lock then Unlock keep the world position; save and reopen
 keep the frames.
 
-**M16. Nodes found by their links.** The city node gets a `cube` message link, read with
-`draw._linked`. A box is a child of `cityBoxes` that instances the cube and has a `lotId`; a copy
-(which has its own shape) is ignored, with a warning naming it. Remove and Lock act only on the
-city's linked placements and their frames. Each redraw links unlinked placement copies under
-`cityPlacements` as locked free placements where they stand.
+**M16. Nodes found by their links.** The city node gets a `cube` message link to the cube's shape,
+read with `draw._linked`. A box is a child of `cityBoxes` that instances that shape and has a
+`lotId`; a copy (which has its own shape) is ignored, with a warning naming it. Remove and Lock act
+only on the city's linked placements and their frames. Each redraw links the placements linked to
+no city, which are copies, as locked free ones where they stand; adding a stage shape queues one. A
+copy stays in its original's lot frame but stops following it, through its offset matrix, as undo
+and redo put it back there. Undoing a copy cuts its links, which Maya would crash on.
 *Tests:* Remove on a box under a group with an `asset` attribute deletes nothing; a stray child of
 `cityBoxes` never becomes a box; a copied box is ignored and the original still updates; a
 copied asset hides the boxes under it and is in the export records.

@@ -47,29 +47,41 @@ def stand(frame, place):
         cmds.setAttr(f"{frame}.{name}", lock=True)
 
 
-_DRAWN = {"boxes": "boxes group", "streets": "street ground"}
+_DRAWN = {"boxes": "boxes group", "streets": "street ground", "cube": "hidden cube cityBox"}
 
 
 def _linked(city, attribute):
-    linked = cmds.listConnections(f"{city}.{attribute}", destination=False)
+    linked = cmds.listConnections(f"{city}.{attribute}", destination=False, shapes=True)
     if not linked:
         raise CityError(f"the city's {_DRAWN[attribute]} was deleted: undo the delete")
     return cmds.ls(linked, long=True)[0]
 
 
-def _children(city):
-    return cmds.listRelatives(_linked(city, "boxes"), children=True, fullPath=True) or []
+def _drawn(city):
+    """({lot id: box node}, the cube or None, copied boxes) under the boxes group.
+
+    A box shows the cube's shape and has a lotId, so renaming one doesn't lose it. A copy (Ctrl+D)
+    has a shape of its own, or as an instance comes after its original. Anything else is ignored.
+    """
+    group = om.MFnDagNode(_path(_linked(city, "boxes")))  # first: deleting it deletes the cube
+    shape = _path(_linked(city, "cube")).node()
+    have, cube, copies = {}, None, []
+    for child in (om.MFnDagNode(group.child(i)) for i in range(group.childCount())):
+        ours = child.childCount() and child.child(0) == shape
+        if child.hasAttribute("lotId"):  # OpenMaya: cmds.attributeQuery took half the redraw
+            lot_id = child.findPlug("lotId", False).asString()
+            if ours and lot_id not in have:
+                have[lot_id] = child.fullPathName()
+            else:
+                copies.append(child.name())
+        elif ours:
+            cube = child.fullPathName()
+    return have, cube, copies
 
 
 def boxes(city):
-    """{lot id: box node}. Found by each box's lotId, so renaming a box doesn't lose it."""
-    group = om.MFnDagNode(_path(_linked(city, "boxes")))
-    children = (om.MFnDagNode(group.child(i)) for i in range(group.childCount()))
-    return {
-        child.findPlug("lotId", False).asString(): child.fullPathName()
-        for child in children
-        if child.hasAttribute("lotId")  # OpenMaya: cmds.attributeQuery took half the redraw
-    }
+    """{lot id: box node} of the city's own boxes."""
+    return _drawn(city)[0]
 
 
 def streets(city):
@@ -119,25 +131,24 @@ def _ground(parent, blocks):
 
 def ready(city, layout):
     """What update() draws a layout with: (street ground, {lot id: box node}, the cube, lot ids
-    with no box yet). Refuses, before anything changes, what update() couldn't draw with."""
-    streets, have, cube = _linked(city, "streets"), boxes(city), None
+    with no box yet, copied boxes). Refuses, before anything changes, what update() couldn't draw
+    with."""
+    streets, (have, cube, copies) = _linked(city, "streets"), _drawn(city)
     missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
-    if missing:
-        cube = next((n for n in _children(city) if n not in have.values()), None)
-        if cube is None:
-            raise CityError("the city's hidden cube cityBox was deleted: undo the delete")
+    if missing and not cube:
+        raise CityError(f"the city's {_DRAWN['cube']} was deleted: undo the delete")
     free = om.MPlug.kFreeToChange
     for node in (streets, *have.values()):
         if om.MFnDagNode(_path(node)).findPlug("visibility", False).isFreeToChange() != free:
             name = node.split("|")[-1]
             raise CityError(f"{name}'s visibility is locked or connected: free it")
-    return streets, have, cube, missing
+    return streets, have, cube, missing, copies
 
 
 def update(drawing, layout, hidden=frozenset()):
     """Redraws boxes and ground, from ready(), to show a layout, but for the `hidden` lots'
-    boxes."""
-    streets, have, cube, missing = drawing
+    boxes. Returns a warning for copied boxes."""
+    streets, have, cube, missing, copies = drawing
     if missing:
         with _undo_off():
             for lot_id in missing:
@@ -148,6 +159,9 @@ def update(drawing, layout, hidden=frozenset()):
         if lot_id in wanted:
             _place(node, wanted[lot_id])
     _ground(streets, layout.blocks)
+    return (
+        [f"{', '.join(copies)}: a copied box isn't part of the city: delete it"] if copies else []
+    )
 
 
 def create(city, layout):
@@ -161,6 +175,8 @@ def create(city, layout):
     lock(ground)
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
     cmds.connectAttr(f"{ground}.message", f"{city}.streets")
+    shape = cmds.listRelatives(cube, shapes=True, fullPath=True)[0]
+    cmds.connectAttr(f"{shape}.message", f"{city}.cube")
     update(ready(city, layout), layout)
 
 
