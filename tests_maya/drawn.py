@@ -1,8 +1,10 @@
 """Shared by the Maya tests: is the city drawn as generate() says, and made-up images and assets."""
 
+import math
 import struct
 import zlib
 
+import maya.api.OpenMaya as om
 import pytest
 from maya import cmds
 
@@ -25,6 +27,13 @@ def layout(city, params=None):
         scene.painted_map(city),
         angle=grid_angle(city),
     )
+
+
+def where(placement):
+    """Where a node stands in the world: x, y, z in scene units, and its turn about Y."""
+    world = cmds.getAttr(f"{placement}.worldMatrix[0]")  # in centimeters
+    turn = math.degrees(math.atan2(-world[2], world[0]))
+    return (*(om.MDistance.internalToUI(v) for v in world[12:15]), turn)
 
 
 def assert_drawn(city, layout, hidden=()):

@@ -192,7 +192,7 @@ export records match the world; moving a drawn group is refused.
 
 **M15. Lot frames.** Each unlocked lot asset is the child of `<name>Frame` under
 `cityPlacements`, with locked channels, set from `rules.lot_frame` (translate, `rotateY = -angle`)
-through OpenMaya on each redraw. Lock moves the asset to `cityPlacements` and deletes its frame;
+on each redraw, with undo off. Lock moves the asset to `cityPlacements` and deletes its frame;
 Unlock makes a frame and moves it in, both keeping where it stands, each one undo step. Swap makes
 the frame, Remove deletes it. `rules.follow`, the `frame` attribute and `scene._follow` are
 deleted. The lost-lot rule and the USD export are unchanged.

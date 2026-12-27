@@ -3,7 +3,7 @@
 import math
 
 import pytest
-from drawn import layout, usda
+from drawn import layout, usda, where
 from maya import cmds
 from pxr import Gf, Sdf, Usd, UsdGeom
 
@@ -76,14 +76,9 @@ def test_the_export_opens_and_matches_the_scene(city, tmp_path):
     assert sorted(placed) == sorted(placements.find(city))
     cache = UsdGeom.XformCache()
     for node, prim in placed.items():
-        # Translate and rotateY in scene units; Maya's matrices are always in centimeters.
-        turn = Gf.Rotation(Gf.Vec3d(0, 1, 0), cmds.getAttr(f"{node}.rotateY"))
-        moved = Gf.Vec3d(*cmds.getAttr(f"{node}.translate")[0])
-        expected = Gf.Matrix4d().SetRotate(turn) * Gf.Matrix4d().SetTranslate(moved)
-        group = node.rsplit("|", 1)[0]  # the placements' group, which stays at the origin
-        assert cmds.xform(group, query=True, worldSpace=True, matrix=True) == [
-            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
-        ]  # fmt: skip
+        *moved, turn = where(node)
+        turned = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 1, 0), turn))
+        expected = turned * Gf.Matrix4d().SetTranslate(Gf.Vec3d(*moved))
         actual = cache.GetLocalToWorldTransform(prim)  # meters, Y-up: no unit scale or turn
         for row in range(4):
             assert tuple(actual.GetRow(row)) == pytest.approx(tuple(expected.GetRow(row)), abs=1e-6)

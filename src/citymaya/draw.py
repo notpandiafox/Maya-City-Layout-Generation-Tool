@@ -38,6 +38,15 @@ def lock(node, attributes=("translate", "rotate", "scale", "shear")):
         cmds.setAttr(f"{node}.{attribute}", lock=True)
 
 
+def stand(frame, place):
+    """Puts a lot frame at its `place` (x, z, grid angle), opening its locks to move it."""
+    x, z, angle = place
+    for name, value in (("translate", (x, 0, z)), ("rotate", (0, -angle, 0))):
+        cmds.setAttr(f"{frame}.{name}", lock=False)
+        cmds.setAttr(f"{frame}.{name}", *value)
+        cmds.setAttr(f"{frame}.{name}", lock=True)
+
+
 _DRAWN = {"boxes": "boxes group", "streets": "street ground"}
 
 

@@ -15,7 +15,6 @@ from citymaya import draw
 from citymaya.rules import (
     CityError,
     combine_map,
-    follow,
     leaves,
     lost_lots,
     lot_frame,
@@ -227,13 +226,15 @@ def redraw(city):
             f"this edit removes lots under unlocked placements ({named}), so the city stopped: "
             "lock or remove those placements, or undo the edit"
         )
-    moves = _moves(stands, layout)
+    moves = _frame_moves(stands, layout)
     drawing = draw.ready(city, layout)
     _lock_stages(stands)
     # From here on it only writes.
     _store_map(city, map_values)
     if moves:
-        _follow(moves)
+        with draw._undo_off():
+            for frame, place in moves:
+                draw.stand(frame, place)
         stands = placed(city)
     hidden = set()
     for p in stands:  # spec req 11
@@ -325,41 +326,31 @@ def _street_warnings(stands, layout, shape):
     return warnings
 
 
-def _moves(stands, layout):
-    """(path, new frame, new translate, new rotateY) of each placement whose lots moved; a locked
-    one's last two are None. Refuses an unlocked one that can't be moved."""
-    here, moves = _ids(layout), []
+def _frame_moves(stands, layout):
+    """(lot frame, its new place) of each unlocked placement whose lots moved, carrying it along
+    with the artist's nudge (spec req 12). Refuses a placement taken out of its frame."""
+    moves = []
     for p in stands:
-        if not p.lot_ids or not here.issuperset(p.lot_ids):
+        if p.locked or not p.lot_ids:
             continue
-        path = p.path
-        old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(p.lot_ids, layout)
-        if old == new:
-            continue
-        if p.locked:
-            moves.append((path, new, None, None))
-            continue
-        if not all(cmds.getAttr(f"{path}.{a}", settable=True) for a in ("translate", "rotateY")):
+        frame = lot_frame_of(p.path)
+        if not frame or not p.path.startswith(f"{frame}|"):
             raise CityError(
-                f"{p.name}'s translate or rotateY is locked or connected, so it can't follow its "
-                f"lot: free it, or press Lock / Unlock on {p.name}"
+                f"{p.name} isn't under its lot frame, so it can't follow its lot: undo that, or "
+                f"press Lock / Unlock on {p.name}"
             )
-        x, y, z = cmds.getAttr(f"{path}.translate")[0]
-        (x, z), turn = follow((x, z), cmds.getAttr(f"{path}.rotateY"), old, new)
-        moves.append((path, new, (x, y, z), turn))
+        place = lot_frame(p.lot_ids, layout)
+        x, _, z = cmds.getAttr(f"{frame}.translate")[0]
+        now = (x, z, -cmds.getAttr(f"{frame}.rotateY"))
+        if any(abs(a - b) > 1e-9 for a, b in zip(now, place, strict=True)):
+            moves.append((frame, place))
     return moves
 
 
-def _follow(moves):
-    """Moves unlocked placements with their lots, keeping the artist's nudge (spec req 12).
-    Every placement whose lots are all here then remembers their frame, so a locked one that
-    is unlocked later stays where it is and follows from there."""
-    with draw._undo_off():
-        for path, frame, translate, turn in moves:
-            if translate:
-                cmds.setAttr(f"{path}.translate", *translate)
-                cmds.setAttr(f"{path}.rotateY", turn)
-            cmds.setAttr(f"{path}.frame", frame, type="doubleArray")
+def lot_frame_of(path):
+    """The lot frame made for a placement, or None. A locked or free one has none."""
+    linked = cmds.listConnections(f"{path}.lotFrame", destination=False)
+    return cmds.ls(linked, long=True)[0] if linked else None
 
 
 def refit_grid(city):
