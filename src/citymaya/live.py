@@ -9,7 +9,7 @@ fires only when a clean plug turns dirty; the redraw reads every input, which cl
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import placed, placements, scene
 from citymaya.node import NAME
 from citymaya.rules import CityError
 
@@ -52,7 +52,7 @@ def _removed(node, *_):
     """An undo of a copy, or of Create city, leaves links no other undo step will cut."""
     fn = om.MFnDependencyNode(node)
     if fn.typeName == NAME or fn.hasAttribute("lotFrame"):
-        scene.cut_links(node)
+        placed.cut_links(node)
         _pending.update(_watched)
 
 

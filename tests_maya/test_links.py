@@ -5,7 +5,7 @@ from drawn import assert_drawn, layout, usda, where
 from maya import cmds
 
 from citylayout.footprint import covered
-from citymaya import draw, export, live, placements, scene
+from citymaya import draw, export, live, placed, placements, scene
 from citymaya.rules import CityError
 
 
@@ -63,7 +63,7 @@ def _turn_grid(city):
 def _hidden(city):
     """The lots whose boxes the placements should hide, by their own footprints."""
     drawn, hidden = layout(city), set()
-    for p in scene.placed(city):
+    for p in placed.read(city):
         on_lots = p.lot_ids and not p.locked
         hidden.update(p.lot_ids if on_lots else covered(p.corners, drawn.boxes))
     return hidden
@@ -191,7 +191,7 @@ def test_undo_and_redo_around_a_copy_are_exact(city, swapped):
     live.tick()
     assert not cmds.objExists(copy)
     assert placements.find(city) == [swapped]
-    assert len(scene.placed(city)) == 1
+    assert len(placed.read(city)) == 1
     assert_drawn(city, layout(city), hidden=_hidden(city))
     cmds.redo()
     cmds.redo()
@@ -292,7 +292,7 @@ def test_a_copied_frame_or_group_brings_its_placement(city, swapped):
     cmds.duplicate("cityPlacements")
     live.tick()
     assert len(placements.find(city)) == 4
-    stands = scene.placed(city)
+    stands = placed.read(city)
     assert [p.locked for p in stands] == [False, True, True, True]
     assert all(p.translate == stands[0].translate for p in stands)
 

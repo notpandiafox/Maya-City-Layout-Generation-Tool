@@ -7,7 +7,7 @@ from drawn import assert_drawn, layout, usda
 from maya import cmds
 
 from citylayout.footprint import covered
-from citymaya import draw, live, placements, scene
+from citymaya import draw, live, placed, placements, scene
 
 
 @pytest.fixture(params=["m", "cm"])
@@ -93,7 +93,7 @@ def test_a_footprint_is_where_the_asset_shows_however_it_was_moved(city, hall, w
     edit(hall)
     live.tick()  # the edit alone must have dirtied the city
     assert _hidden(city) != before
-    (record,) = scene.placed(city)
+    (record,) = placed.read(city)
     x0, _, z0, x1, _, z1 = cmds.exactWorldBoundingBox(record.path)
     xs, zs = zip(*record.corners, strict=True)
     assert (min(xs), min(zs), max(xs), max(zs)) == pytest.approx((x0, z0, x1, z1), abs=1e-3)
@@ -215,5 +215,5 @@ def test_a_city_still_updates_when_an_assets_file_is_gone(city, hall, tmp_path, 
     live.tick()
     assert len(warnings) == 1
     drawn = layout(city)
-    (record,) = scene.placed(city)
+    (record,) = placed.read(city)
     assert_drawn(city, drawn, hidden=covered(record.corners, drawn.boxes))

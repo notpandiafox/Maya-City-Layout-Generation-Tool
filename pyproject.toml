@@ -30,6 +30,8 @@ omit = [
     "src/citymaya/live.py",
     "src/citymaya/placements.py",
     "src/citymaya/export.py",
+    "src/citymaya/placed.py",
+    "src/citymaya/undo.py",
 ]
 
 [tool.coverage.report]

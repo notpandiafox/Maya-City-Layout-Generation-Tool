@@ -19,7 +19,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from citylayout.geometry import area_centroid, parse_outline
-from citymaya import draw, scene
+from citymaya import draw, placed, scene, undo
 from citymaya.rules import (
     CityError,
     asset_conversion,
@@ -54,7 +54,7 @@ def refresh(city):
     the scene as changed. Returns a warning for each file it can't use: its size then stays."""
     paths, read, warnings = find(city), {}, []
     changed = cmds.file(query=True, modified=True)
-    with draw._undo_off():
+    with undo.off():
         for path in paths:
             asset = cmds.getAttr(f"{path}.asset")
             if asset not in read:
@@ -134,7 +134,7 @@ def _new(city, asset, size, place, lot_ids):
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")
-    scene.link(city, placement)
+    placed.link(city, placement)
     return placement
 
 
@@ -170,11 +170,11 @@ def swap(city, nodes, asset, one_building=False):
         raise CityError(f"no box stands on {', '.join(gone)} now")
     if one_building:
         lots = lot_rectangle(lot_ids, drawn)[0]
-        with scene._one_undo_step("Swap"):
+        with undo.one_step("Swap"):
             made = [_new(city, asset, size, lot_frame(lots, drawn), lots)]
             cmds.select(made)
         return made
-    with scene._one_undo_step("Swap"):
+    with undo.one_step("Swap"):
         made = [_new(city, asset, size, lot_frame([i], drawn), [i]) for i in lot_ids]
         cmds.select(made)
     return made
@@ -218,7 +218,7 @@ def place(city, asset):
     one undo step. Returns it, selected."""
     size = _read(asset)
     middle = area_centroid(parse_outline(scene.outline(city)))
-    with scene._one_undo_step("Place"):
+    with undo.one_step("Place"):
         placement = _new(city, asset, size, (*middle, 0.0), [])
         cmds.select(placement)
     return placement
@@ -238,8 +238,8 @@ def remove(nodes):
     """Deletes the placements among `nodes` (or holding them) and their lot frames, as one undo
     step. Their boxes come back through live update."""
     found = _owners(nodes, "remove")
-    frames = [scene.lot_frame_of(path) for path in found]
-    with scene._one_undo_step("Remove"):
+    frames = [placed.lot_frame_of(path) for path in found]
+    with undo.one_step("Remove"):
         cmds.delete(found)
         for frame in frames:
             _drop_frame(frame)
@@ -274,7 +274,7 @@ def _lots_place(path):
 def _change_parent(path, place):
     """Moves a placement into a new lot frame at `place`, or with None into the placements'
     group, without moving it in the world. Returns its new path."""
-    old, city = scene.lot_frame_of(path), _city_of(path)
+    old, city = placed.lot_frame_of(path), _city_of(path)
     if place:
         parent = _frame(city, path.split("|")[-1], place)
     else:
@@ -299,7 +299,7 @@ def toggle_lock(nodes):
         if cmds.getAttr(f"{path}.lotIds"):
             _check_can_change_parent(path)
             places[path] = None if locked else _lots_place(path)
-    with scene._one_undo_step("Lock"):
+    with undo.one_step("Lock"):
         for path in changing:
             cmds.setAttr(f"{path}.locked", locked)
         cmds.select([_change_parent(p, places[p]) if p in places else p for p in found])

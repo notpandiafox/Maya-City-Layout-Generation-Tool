@@ -5,23 +5,20 @@ are never deleted, only hidden and shown again.
 """
 
 import math
-from contextlib import contextmanager
 
 import maya.api.OpenMaya as om
 from maya import cmds
 
 from citylayout.geometry import ground_faces
+from citymaya import undo
 from citymaya.rules import CityError, box_transform, paint_plane
 
 
-@contextmanager
-def _undo_off():
-    was = cmds.undoInfo(query=True, state=True)
-    cmds.undoInfo(stateWithoutFlush=False)
-    try:
-        yield
-    finally:
-        cmds.undoInfo(stateWithoutFlush=was)
+def plug(node, name):
+    """A node's plug, through OpenMaya."""
+    return om.MFnDependencyNode(om.MSelectionList().add(node).getDependNode(0)).findPlug(
+        name, False
+    )
 
 
 def _path(node):
@@ -118,7 +115,7 @@ def _vertices(points):
 def _mesh(parent, points, counts, connects, name):
     """A mesh shape under `parent`. Undoing the step that made `parent` removes it too."""
     shape = om.MFnMesh().create(_vertices(points), counts, connects, parent=_path(parent).node())
-    with _undo_off():
+    with undo.off():
         name = cmds.rename(om.MFnDagNode(shape).fullPathName(), name)
         cmds.sets(name, edit=True, forceElement="initialShadingGroup")
     return cmds.ls(name, long=True)[0]
@@ -155,7 +152,7 @@ def update(drawing, layout, hidden=frozenset()):
     boxes. Returns a warning for copied boxes."""
     streets, have, cube, missing, copies = drawing
     if missing:
-        with _undo_off():
+        with undo.off():
             for lot_id in missing:
                 have[lot_id] = _new_box(cube, lot_id)
     wanted = {box.lot_id: box for box in layout.boxes}
