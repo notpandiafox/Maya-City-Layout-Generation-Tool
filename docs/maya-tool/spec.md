@@ -2,7 +2,8 @@
 
 > Derived from [docs/intent.md](../intent.md). Covers the Maya side: reading the scene,
 > drawing the city, live update, painting, and placing USD assets. USD export (including the
-> `mayapy` run) and the C++ node each get their own spec. **Draft 2, approved.** Draft 2 adds the council fixes (reqs 4, 12, 13, 15, 18, 19).
+> `mayapy` run) and the C++ node each get their own spec. **Draft 3, approved.** Draft 3 adds the second council's fixes (reqs 4, 7, 13, 17, 18, 21, 22).
+> Draft 2 added the first council's fixes (reqs 4, 12, 13, 15, 18, 19).
 
 ### Definitions
 - **City:** one node in the scene holding the settings, plus what it draws. One city per scene.
@@ -37,16 +38,21 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 3. Boxes are output: an edit made directly to a box is overwritten by the next update.
 4. When the input is bad (open curve, self-crossing, bad setting), the last good city stays
    and a warning says why. It recovers when the input is fixed. Deleting the curve or
-   what the city drew (its boxes group, hidden cube or street ground), or changing the paint
-   ground's mesh, is bad input too: the warning says to undo it. Deleting a center is a normal
-   edit: it stops pulling the city. A refused update changes nothing in the scene, assets included.
+   what the city drew (its boxes group, hidden cube or street ground), deleting the paint
+   ground, or changing its mesh, is bad input too: the warning says to undo it. So is a box whose
+   translate, rotate, scale or visibility is locked, keyed or connected: the warning names it.
+   Deleting a center is a normal edit: it stops pulling the city. A refused update changes
+   nothing in the scene, assets included. Once the cause is fixed, the city redraws by itself,
+   with no other edit.
    Only the city's own nodes count, found by their links to it: a copy of a box, or anything
    else put under the city's groups, is never drawn or moved, and a copied box gets a warning.
 5. An outline too small for any lot shows a warning naming `block_size`.
 
 ### Painted map
 6. Paint ground makes a ground plane covering the outline, ready for Maya's vertex paint tool.
-7. Load map image reads a texture laid over the outline's bounding box.
+7. Load map image reads a texture laid over the outline's bounding box. Loading one again lays
+   it over the bounding box as it is now, unless a paint ground is connected: that keeps the grid,
+   so paint and image line up.
 8. Mid grey is 0, white +1, black -1. Unpainted is 0. With both paint and image, they add,
    clamped to [-1, 1].
 
@@ -70,9 +76,10 @@ It only triggers actions; all state lives in the scene, so closing it changes no
     what it shows: footprints come from where it stands in the world. A scale, shear or tilt
     from any source (a pivot, a parent, a rotate axis, an offset matrix) stops the city with a
     warning naming the asset. An asset's scale, shear, rotateX and rotateZ are locked, and so
-    are the transforms of the city's groups and the paint ground. Edits inside an asset's USD
-    stage are refused: the city keeps every asset's USD layers locked, so an asset file is
-    edited in a scene without the city.
+    is the whole transform of the city's groups and the paint ground, offset matrix included. A
+    group parented or moved anyway stops the city. Edits inside an asset's USD stage are
+    refused: the city keeps every asset's USD layers locked, even while it is stopped, so an
+    asset file is edited in a scene without the city.
 14. **Fit warning:** after a swap, warn if the asset's width, depth or height differs from the
     box's by more than `fit_tolerance`. A one-building swap compares against its rectangle's
     footprint and its tallest box.
@@ -83,9 +90,13 @@ It only triggers actions; all state lives in the scene, so closing it changes no
     It resumes once the artist locks or removes them, or reverts the edit. A placement is never
     deleted or moved by this. A placement on several lots counts as lost if any of them is.
 17. Each placement stores its asset path, transform, lot ids and lock, for the USD export spec
-    to read.
+    to read. Its asset is the file its stage shows: relinking the stage to another file is a
+    normal edit, and the city reads the new file's size.
 18. **Copies:** a placement duplicated in Maya (Ctrl+D) joins the city at the next update, as a
-    locked free placement where it stands. Lock and Remove act only on the city's placements.
+    locked free placement where it stands, whatever namespace it is in. A copy the city can't
+    join, because an attribute joining sets is locked, stops the city with a warning naming it.
+    A placement a deleted city left behind isn't a copy: the city never changes it, and warns
+    once naming it. Lock and Remove act only on the city's placements.
 19. **Asset size:** an asset's size comes from its file, counting its default, proxy and render
     geometry, by the same rule the USD export uses. It is read again when the scene opens and
     before Export USD, so an asset re-published bigger hides the same boxes in Maya and in the
@@ -94,7 +105,11 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 
 ### Scene behaviour
 20. Save and reopen restores the city, placements and locks, and live update resumes.
-21. A button action is one undo step. Live redraws add no undo steps of their own.
+21. A button action is one undo step. Live redraws add no undo steps of their own. Lock and
+    Remove act on the placements selected, or on the innermost placement holding the selection,
+    never on a placement around it.
+22. Export USD first brings the city up to date, and refuses with the city's warning while the
+    city is stopped, so the export always matches what Maya shows.
 
 ### Non-functional
 - Uses `citylayout.generate()` as is (its one addition is the optional `angle`, M0), with no copy
@@ -128,6 +143,19 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 - One undo reverses a swap.
 - Two boxes swapped as one building give one asset centered between them, hiding both. Boxes
   in two blocks are refused with a message naming the street.
+- Deleting the paint ground warns and keeps the painted map. A box with a locked or keyed
+  channel stops the city naming it, and freeing it redraws the city with no other edit.
+- Loading a map image again after the outline grew covers the new bounding box.
+- An offset matrix or a parent on the city's groups stops the city. A city reopened stopped
+  keeps its assets' USD layers locked.
+- Relinking a stage to a bigger file hides more boxes, in Maya and in the export.
+- A copy in a namespace joins. A copy that can't be joined warns naming it, with no traceback.
+  Deleting the city and making a new one leaves the old placements' lots and locks as they
+  were, with a warning naming them.
+- With one placement parented under another, Lock and Remove on the inner one leave the outer
+  one alone.
+- Export USD while the city is stopped refuses with the city's warning; after an edit with no
+  redraw yet, it writes each asset where Maya shows it.
 - The speed target is met on 500 lots.
 
 ### Resolved open questions
@@ -145,6 +173,8 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 | A copied asset (Ctrl+D) | Joins the city as a locked free placement |
 | Where an asset's size comes from | Its file, read again on open and before Export USD |
 | Edits inside an asset's USD stage | Refused: each redraw locks the asset's USD layers (M14's spike) |
+| Placements a deleted city left behind | Ignored and warned about, never adopted: their lots may mean other spots in a new city |
+| Deleting the paint ground | Refused: undo the delete. To clear the paint, paint it grey |
 
 ### Out of scope
 USD export and the `mayapy` run (their own spec, `docs/usd-export/spec.md`), road and
