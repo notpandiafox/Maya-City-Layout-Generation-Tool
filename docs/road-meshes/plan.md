@@ -20,6 +20,32 @@ count of the 530-lot benchmark city (625). No viewport drawing is included.
   the 100 ms limit. R1 measures it for real.
 - Swapped shapes can't be a stage shape per piece. They share one stage shape.
 
+**R1, in the real Maya window** (Maya 2027.3, the benchmark city, C++ node, stand-in shapes close to
+the real kit). The outline grew by half over 5 s while live update redrew by itself, two runs each:
+
+| Roads drawn as | Frames per second | Median update | Worst update | Updates over 100 ms |
+|---|---|---|---|---|
+| No roads (today) | 18 to 22 | 31 to 32 ms | 53 to 132 ms | 1 of about 200 (three runs) |
+| A transform per piece (spec rule 14) | 4 | 83 to 85 ms | 128 to 133 ms | 14 of 56 |
+| One in-memory stage | 12 to 13 | 43 to 44 ms | 65 to 66 ms | 0 of 117 |
+
+- **A transform per piece misses the limit** once the city grows: a new piece costs about 3 ms in the
+  window, against 0.7 ms headless, and drawing slows down too. Headless, neither way went over
+  100 ms, so `bench_maya.py` alone can't catch this.
+- Moving a center adds no pieces, and is fine either way: about 38 ms with transforms and 28 ms with
+  one stage.
+- A drag fast enough to add whole rows in one step passes 100 ms even with no roads (median 103 ms),
+  from adding boxes. That's outside this phase.
+- **The stage draws in the right place**, colors included.
+- **Picking:** a reference override on the group doesn't stop USD prims from being picked. Setting
+  `mayaSelectability` to `off` on the stage's root prim does, for clicks and selection boxes.
+- **Saving:** Maya opens a "Save USD Options" dialog for the in-memory stage, even with its layers
+  locked. Setting `stageCacheId` to -1 in a `kBeforeSaveCheck` callback and back in `kAfterSave`
+  avoids it, and leaves no stage data in the scene file.
+- A `PointInstancer` with no instances logs a warning on every redraw, so only shapes in use get one.
+- **Not tested:** a drag with a real mouse. Maya ignored simulated mouse events, so a timer moved the
+  curve. R8's GUI check covers it.
+
 ### 2. Decisions
 
 | Decision | Choice | Why |
@@ -59,8 +85,9 @@ Changed: `node.py`, `scene.py`, `draw.py`, `export.py`, `ui.py`, `rules.py`, `ci
 Maya-only files). Deleted once unused: `ground_faces()`, `draw._ground`, `draw.streets` and their
 tests.
 
-Reused: `draw._undo_off`, `_linked`, `_mesh` and `_show`; `cityusd.placements._conversion` and
-`_asset_path`; `stage.city_layer`; M17's asset size function; the bench city in
+Reused: `draw._undo_off`, `_linked`, `_mesh` and `_show`; `read_asset` from `cityusd/assets.py`
+(M17: an asset's size, units and up axis); `cityusd.placements._asset_path`; `stage.city_layer`; the
+bench city in
 `bench/bench_generate.py`; `tools/maya_driver/`.
 
 ### 4. Tasks, in build order
