@@ -163,3 +163,13 @@ def test_the_button_warns_when_refused(city, monkeypatch):
     cmds.file(new=True, force=True)
     dict(ui.BUTTONS)["Export USD"]()  # no city
     assert len(shown) == 1
+
+
+def test_a_default_folder_that_cant_be_made_opens_the_dialog_at_the_scene(
+    city, tmp_path, monkeypatch
+):
+    (tmp_path / "usd").write_text("not a folder")  # so usd/town can't be made
+    asked = []
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **options: asked.append(options))
+    dict(ui.BUTTONS)["Export USD"]()  # no raised error
+    assert [options["startingDirectory"] for options in asked] == [str(tmp_path)]

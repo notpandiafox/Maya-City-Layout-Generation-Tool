@@ -1,6 +1,7 @@
 # Plan: Maya tool
 
-> Implements [the Maya tool spec](spec.md). **Draft 3, approved.** Draft 3 adds M11 and M12, fixes from
+> Implements [the Maya tool spec](spec.md). **Draft 4, approved.** Draft 4 adds M13 to M18, fixes from
+> the council review of M0 to M12 (spec Draft 2). Draft 3 added M11 and M12, fixes from
 > the review of the finished tool. Draft 2 added M0 (a fixed grid angle), a real center on
 > Create city, and gaps found in review: `rotateY` sign, face winding, `lotId` attributes,
 > curve sampling and the task-list pointer.
@@ -165,6 +166,62 @@ delete recovers; an edit needing no new box still redraws; deleting `cityBoxes` 
 `cityStreets` warns; through `live.tick()` each shows as one warning. A smoothed paint ground
 warns, with and without an image. A cm scene's warning says "20 cm here".
 
+**M13. Check before writing.** `scene.redraw` reads and checks everything first: the outline,
+the connected centers, the drawn nodes and cube, each placement, and that every channel it will
+write is settable. Only then does it write (assets, `draw.update`, the map). `outline()` refuses a
+deleted curve ("the city's curve was deleted: undo the delete"); `centers()` reads only connected
+elements, as `_placed` does. `live._redraw` turns any other exception into one warning naming the
+city. The one-building swap checks each box's lot as the normal swap does. M12's messages drop
+"or delete the city and make it again", which orphans every asset.
+*Tests (mayapy):* a refused redraw moves no asset and changes no box; a locked translate or
+rotateY on an unlocked asset warns, with no traceback and no drift; a deleted curve warns; a
+deleted center stops pulling; a one-building swap of a lot with no box is refused.
+
+**M14. Real asset position.** One reader builds a typed record per placement (path, name, locked,
+lot ids, world x, z and yaw, extent, link index); redraw, warnings and export use it.
+`placement_matrices` takes `worldMatrix[0]`, so a parent or offset-matrix move dirties the city.
+The world matrix is split into ground x, z and yaw, and any tilt, scale or shear left refuses
+naming the asset. `export._records` uses the same values. `cityBoxes`, `cityStreets` and the
+`cityGround` transform get translate, rotate and scale locked. *Spike first:* lock each asset's
+USD layers and check that moving a prim inside the stage is refused; if that isn't clean, stop and
+come back to you.
+*Tests:* after a moved pivot, a rotate axis, an offset matrix, a reparent, a parent group above
+`cityPlacements` and a shear on the units child, each asset's footprint matches
+`exactWorldBoundingBox`, or the city refuses naming it, and each edit dirties the city; the
+export records match the world; moving a drawn group is refused.
+
+**M15. Lot frames.** Each unlocked lot asset is the child of `<name>Frame` under
+`cityPlacements`, with locked channels, set from `rules.lot_frame` (translate, `rotateY = -angle`)
+through OpenMaya on each redraw. Lock moves the asset to `cityPlacements` and deletes its frame;
+Unlock makes a frame and moves it in, both keeping where it stands, each one undo step. Swap makes
+the frame, Remove deletes it. `rules.follow`, the `frame` attribute and `scene._follow` are
+deleted. The lost-lot rule and the USD export are unchanged.
+*Tests:* M9's follow tests on frames; a nudge, a setting change and two undos before a tick
+leave the asset exactly where it was; Lock then Unlock keep the world position; save and reopen
+keep the frames.
+
+**M16. Nodes found by their links.** The city node gets a `cube` message link, read with
+`draw._linked`. A box is a child of `cityBoxes` that instances the cube and has a `lotId`; a copy
+(which has its own shape) is ignored, with a warning naming it. Remove and Lock act only on the
+city's linked placements and their frames. Each redraw links unlinked placement copies under
+`cityPlacements` as locked free placements where they stand.
+*Tests:* Remove on a box under a group with an `asset` attribute deletes nothing; a stray child of
+`cityBoxes` never becomes a box; a copied box is ignored and the original still updates; a
+copied asset hides the boxes under it and is in the export records.
+
+**M17. One asset size.** One `cityusd` function gives an asset file's extent and units, counting
+the default, proxy and render purposes on its default prim; Swap, Place and `cityusd.covers` all
+use it. On scene open (an after-open callback in `live.start`) and before Export USD, every asset's
+extent and units are read again and its layer reloaded. Swap and Place warn when the default prim
+has its own transform.
+*Tests (mayapy and USD):* a proxy-only asset gets its real size; an asset file made bigger hides
+the same boxes in Maya after reopen as in the export; a default-prim transform warns.
+
+**M18. Street warning past a flush edge.** `rules.leaves` also counts any footprint corner
+strictly outside the polygon.
+*Tests (CI):* `[-10,30]×[0,20]` in the block `[0,20]²` warns; flush on all sides doesn't; just
+inside doesn't.
+
 ### 5. Done when
 Every acceptance criterion in the spec has a passing test, the four feedback-loop commands, the
 `mayapy` tests and both benchmarks pass, CI is green, and a real drag has been seen updating.
@@ -178,3 +235,6 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
   breaks multi-lot placements. A CI test pins the format from both sides.
 - **Scenes saved before M11** keep unlocked scale on their placements. There are no real users
   yet, so they aren't migrated.
+- **Scenes saved before M15** have no lot frames. They aren't migrated either.
+- **Locking an asset's USD layers** (M14's spike) may not stop every edit inside its stage. If it
+  doesn't, that stays a known limit.

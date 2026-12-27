@@ -87,7 +87,10 @@ def _export_usd():
     city = _the_city()
     export.check(city)  # refuse before asking for a folder
     start = export.default_folder()
-    start.mkdir(parents=True, exist_ok=True)  # Maya's dialog opens elsewhere if it's missing
+    try:
+        start.mkdir(parents=True, exist_ok=True)  # Maya's dialog opens elsewhere if it's missing
+    except OSError:  # a read-only folder, or a file named usd: the artist picks another
+        start = start.parent.parent  # the scene's own folder
     folder = cmds.fileDialog2(fileMode=3, caption="Export USD", startingDirectory=str(start))
     if folder:
         export.export(city, folder[0])

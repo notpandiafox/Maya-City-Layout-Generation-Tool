@@ -286,3 +286,12 @@ def test_an_asset_with_no_default_prim_is_refused(tmp_path):
     with pytest.raises(ValueError, match="defaultPrim"):
         write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(asset)),))
     assert not (tmp_path / "usd").exists()
+
+
+@pytest.mark.parametrize("locked", [False, True])  # authored only, or measured for hiding too
+def test_an_asset_usd_cant_read_is_named_and_nothing_is_written(tmp_path, locked):
+    asset = tmp_path / "torn.usda"
+    asset.write_text('#usda 1.0\n\ndef Xform "Tower" {{{', encoding="utf-8")  # a cut-off save
+    with pytest.raises(ValueError, match="USD can't read .*torn.usda"):
+        write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(asset), locked=locked),))
+    assert not (tmp_path / "usd").exists()
