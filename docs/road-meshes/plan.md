@@ -25,7 +25,7 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 
 | Roads drawn as | Frames per second | Median update | Worst update | Updates over 100 ms |
 |---|---|---|---|---|
-| No roads (today) | 18 to 22 | 31 to 32 ms | 53 to 132 ms | 1 of about 200 (three runs) |
+| No roads (today) | 18 to 22 | 31 to 32 ms | 52 to 132 ms | 1 of about 200 (three runs) |
 | A transform per piece (spec rule 14) | 4 | 83 to 85 ms | 128 to 133 ms | 14 of 56 |
 | One in-memory stage | 12 to 13 | 43 to 44 ms | 65 to 66 ms | 0 of 117 |
 
