@@ -1,6 +1,7 @@
 # Plan: Maya tool
 
-> Implements [the Maya tool spec](spec.md). **Draft 4, approved.** Draft 4 adds M13 to M18, fixes from
+> Implements [the Maya tool spec](spec.md). **Draft 5.** Draft 5 adds M19 to M32, fixes from the
+> second council review of M0 to M18 (spec Draft 3). Draft 4 added M13 to M18, fixes from
 > the council review of M0 to M12 (spec Draft 2). Draft 3 added M11 and M12, fixes from
 > the review of the finished tool. Draft 2 added M0 (a fixed grid angle), a real center on
 > Create city, and gaps found in review: `rotateY` sign, face winding, `lotId` attributes,
@@ -227,6 +228,92 @@ rounding puts a flush corner a hair outside.
 *Tests (CI):* `[-10,30]×[0,20]` in the block `[0,20]²` warns; flush on all sides doesn't, at any
 grid turn; just inside doesn't.
 
+**M19. One placement module.** No behaviour changes. `Placed`, `placed`, `_stand`, `_copies`,
+`link`, `cut_links`, `_join`, `_lock_stages`, `_street_warnings`, `_frame_moves` and
+`lot_frame_of` move from `scene.py` to `citymaya/placed.py`, which imports only `draw` and
+`rules`; `scene.redraw` stays the orchestration. `_undo_off` and `_one_undo_step` become public
+in `citymaya/undo.py`, and every caller uses those.
+*Tests (CI):* every suite passes unchanged; a test fails when a `citymaya` module uses another
+module's underscore name.
+
+**M20. Left-behind placements aren't copies.** A placement stores its own node UUID in
+`placementId` when it is made. A copy is a placement whose stored id isn't its own UUID; joining
+writes its own. A placement whose id is its own but that no city links to (its city was deleted)
+is never written to, and gets one warning naming it: "hall belongs to no city: undo the city's
+delete, or delete it". A placement made before M20 has no id and counts as a copy.
+*Tests:* delete the city, then Create city: the old placement keeps its `lotIds` and `locked`, and
+the warning names it; undoing both gives back the original exactly; Ctrl+D still joins.
+
+**M21. Copies checked first, in any namespace.** The read phase checks that each copy's
+`offsetParentMatrix`, `inheritsTransform`, `lotIds`, `locked` and `placementId` can be set, and
+refuses naming the copy before anything is written. `_copies` finds placements in every
+namespace.
+*Tests:* lock `inheritsTransform` on a placement, then Ctrl+D: one warning naming the copy, no
+traceback, nothing written; unlocking it lets the copy join. A copy renamed into a namespace joins.
+
+**M22. The innermost placement.** `placements._owners` maps each selected node to its nearest
+placement only. `toggle_lock` follows its placements by UUID across reparents, and anything it
+refuses is a CityError.
+*Tests:* with placement B parented under A, Remove on B deletes only B, and Lock on B locks only
+B with no `ValueError`; selecting a node inside A's units child acts on A.
+
+**M23. Box channels checked.** `draw.ready` checks that translate, rotate, scale and visibility
+are free on every box, and refuses naming the box.
+*Tests:* a locked `translateX` and a keyed `rotateY` each stop the city naming the box, and nothing
+changes.
+
+**M24. Redraw once the cause is fixed.** A city stopped by a drawn node (`draw.ready` or a
+deleted drawn node) stays in `live._pending` and is retried at most once a second until it
+redraws; its warning shows once (`_warned`).
+*Tests:* lock a box's visibility, edit a setting and tick: one warning. Unlock it and advance the
+clock: the city redraws with no other edit.
+
+**M25. Groups fully locked.** `_WHOLE_TRANSFORM` moves into `draw`, and `cityBoxes`,
+`cityPlacements` and `cityGround` are locked with it. A group whose world matrix isn't identity
+stops the city: "cityBoxes was moved or parented: undo that".
+*Tests:* an offset matrix on `cityBoxes`, and `cityPlacements` parented under a moved group, each
+stop the city naming the group.
+
+**M26. A deleted paint ground refused.** Paint ground sets the city's `has_ground` in its own undo
+step. A city with `has_ground` set and no ground connected refuses: "the city's paint ground was
+deleted: undo the delete". M12's reshaped-mesh message drops "or delete the paint ground and press
+Paint ground again".
+*Tests:* paint, then delete the ground: a warning, and `map_values` and box heights don't change;
+undo brings the paint back; undoing Paint ground itself leaves no warning.
+
+**M27. Export brings the city up to date.** `export.check` runs `scene.redraw` first and refuses
+with its warning.
+*Tests:* a locked box visibility and a grid turn: Export refuses naming the box. An edit with no
+tick yet, then Export: each unlocked asset in `placements.usda` stands where Maya shows it.
+
+**M28. Layers locked while stopped.** `_lock_stages` runs right after the placements are read,
+before any refusal. Layer permissions aren't scene edits, so a refused update still changes
+nothing.
+*Tests:* save a city stopped on a lost lot and reopen it: the assets' layers are locked; a Swap
+while the city is stopped is locked too.
+
+**M29. The stage's file is the asset.** Each placement's stage `filePath` is linked to the city
+(`placement_files[i]`, as `placement_matrices` is), so relinking dirties it. `asset` becomes the
+path its size was read from: when `filePath` differs, the redraw reads the size again and sets
+`asset`. The export writes `filePath`.
+*Tests:* relinking a stage to a bigger file hides more boxes after a tick, and the export hides the
+same ones.
+
+**M30. Place refuses a crossed outline.** `placements.place` reads the outline inside
+`_refused()`, as `add_center` does.
+*Tests:* Place with a self-crossing outline warns; no `LayoutError` reaches the button.
+
+**M31. A map image refits.** `scene._grid` keeps the stored grid only while a paint ground is
+connected.
+*Tests:* load an image, scale the curve 3×, load it again: the grid covers the new bounding box;
+with a paint ground connected it stays.
+
+**M32. One frame-center rule.** `citylayout.footprint.lots_rectangle(lots, angle)` gives the
+center, width and depth of the rectangle lots fill on the grid. `rules._span` and `lot_frame`, and
+`cityusd.layout.frame_center`, call it, and their own copies are deleted.
+*Tests (CI and USD):* one lot and a 2×1 rectangle on a turned grid give the same frame center in
+Maya's rule and in the export.
+
 ### 5. Done when
 Every acceptance criterion in the spec has a passing test, the four feedback-loop commands, the
 `mayapy` tests and both benchmarks pass, CI is green, and a real drag has been seen updating.
@@ -244,3 +331,7 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
 - **Locking an asset's USD layers:** M14's spike showed move, rotate, hide, delete and attribute
   edits all refused. mayaUSD doesn't save the locks with the scene, so each redraw sets them. An
   asset's file is locked for the whole scene, so another stage of it there is read-only too.
+- **Placements made before M20** have no `placementId`, so they still count as copies: in such
+  a scene, deleting the city and making a new one still adopts them. They aren't migrated.
+- **A city stopped by a drawn node** retries once a second (M24), so it costs one `generate()` a
+  second until the artist fixes it.
