@@ -21,7 +21,12 @@ It's for artists working in Maya and for the pipeline equally. The same generato
 - Live update stays fast for a city of a few hundred boxes.
 
 ## Nice to have
-- Road and sidewalk meshes between the blocks.
+- Road and sidewalk meshes between the blocks:
+  - The road is slightly curved, like a real road, so water runs down the sides and into the gutters.
+  - The sidewalk is raised on each block's edge.
+  - Each intersection is its own piece, with painted lines at the intersections.
+  - The meshes are rebuilt live, along with the boxes.
+  - In USD they replace the flat street ground in the streets layer. The other layers stay as they are.
 
 ## For the portfolio
 - A demo video: drawing the curve, moving centers, painting, swapping in buildings, exporting.
