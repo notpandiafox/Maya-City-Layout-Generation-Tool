@@ -176,7 +176,7 @@ def test_a_deleted_cube_stops_a_redraw_that_needs_a_new_box_until_undone(city, m
     shown = _shown(monkeypatch)
     cmds.delete("cityBoxes|cityBox")
     cmds.setAttr(f"{city}.block_size", 15)  # smaller blocks: lots with no box yet
-    with pytest.raises(CityError, match=r"the city's hidden cube cityBox was deleted: undo"):
+    with pytest.raises(CityError, match=r"hidden cube cityBox was deleted: undo the delete$"):
         scene.redraw(city)
     live.tick()
     assert len(shown) == 1 and "cityBox was deleted" in shown[0]
@@ -203,7 +203,33 @@ def test_a_deleted_drawing_warns_how_to_recover(city, monkeypatch, node, named):
     cmds.delete(node)
     cmds.setAttr(f"{city}.block_size", 18)
     live.tick()
-    assert shown == [
-        f"{city}: the city's {named} was deleted: undo the delete, or delete the city and make "
-        "it again"
-    ]
+    assert shown == [f"{city}: the city's {named} was deleted: undo the delete"]
+
+
+def test_a_deleted_curve_warns_and_undoing_the_delete_recovers(city, monkeypatch):
+    shown, good = _shown(monkeypatch), _state(city)
+    cmds.delete(_curve(city))
+    live.tick()
+    assert shown == [f"{city}: the city's curve was deleted: undo the delete"]
+    assert _state(city) == good
+    with pytest.raises(CityError, match="curve was deleted"):
+        scene.add_center(city)  # a button gets the same refusal
+    cmds.undo()
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    live.tick()
+    assert len(shown) == 1
+    assert_drawn(city, layout(city, Params(block_size=30.0)))
+
+
+@pytest.mark.parametrize("node", ["box", "cityStreets"])
+def test_a_locked_visibility_is_refused_by_name_before_any_box_changes(city, node):
+    node = sorted(draw.boxes(city).values())[-1] if node == "box" else node
+    cmds.setAttr(f"{node}.visibility", lock=True)
+    good = _state(city)
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    with pytest.raises(CityError, match=f"{node.split('|')[-1]}'s visibility is locked"):
+        scene.redraw(city)
+    assert _state(city) == good
+    cmds.setAttr(f"{node}.visibility", lock=False)
+    scene.redraw(city)
+    assert_drawn(city, layout(city))

@@ -2,7 +2,7 @@
 
 import ctypes
 from contextlib import contextmanager
-from dataclasses import fields
+from dataclasses import dataclass, fields
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -15,7 +15,6 @@ from citymaya import draw
 from citymaya.rules import (
     CityError,
     combine_map,
-    follow,
     leaves,
     lost_lots,
     lot_frame,
@@ -23,6 +22,7 @@ from citymaya.rules import (
     paint_value,
     sample_image,
     sample_params,
+    world_yaw,
 )
 
 
@@ -65,14 +65,20 @@ def outline(city):
     """The curve connected to the city, sampled in world space: the outline generate() gets."""
     node = om.MFnDependencyNode(om.MSelectionList().add(city).getDependNode(0))
     node.findPlug("outline", False).asMObject()  # reading the plug cleans it: live update's cue
-    shape = cmds.listConnections(f"{city}.outline", destination=False, shapes=True)[0]
-    return _sample(_curve(shape), om.MSpace.kWorld)
+    shapes = cmds.listConnections(f"{city}.outline", destination=False, shapes=True)
+    if not shapes:
+        raise CityError("the city's curve was deleted: undo the delete")
+    return _sample(_curve(shapes[0]), om.MSpace.kWorld)
 
 
 def centers(city):
     """The connected centers' positions (x, z), in scene units."""
-    indices = cmds.getAttr(f"{city}.centers", multiIndices=True) or []
-    return [(x, z) for x, _, z in (cmds.getAttr(f"{city}.centers[{i}]")[0] for i in indices)]
+    plug, found = _plug(city, "centers"), []
+    for index in plug.getExistingArrayAttributeIndices():
+        x, _, z = cmds.getAttr(f"{city}.centers[{index}]")[0]
+        if plug.elementByLogicalIndex(index).isDestination:  # a deleted center leaves its element
+            found.append((x, z))
+    return found
 
 
 def params(city):
@@ -103,9 +109,13 @@ def _paint(city):
     return [paint_value(None if c.r < 0 else (c.r, c.g, c.b)) for c in colors]
 
 
-def _store_map(city):
-    """Rewrites the node's map when the paint or image changed. Through OpenMaya: no undo step."""
-    values = combine_map(_paint(city), cmds.getAttr(f"{city}.map_image_values") or [])
+def _map_values(city):
+    """The map the paint and image give now, as map_values holds it."""
+    return combine_map(_paint(city), cmds.getAttr(f"{city}.map_image_values") or [])
+
+
+def _store_map(city, values):
+    """Rewrites the node's map when it changed. Through OpenMaya: no undo step."""
     if values != (cmds.getAttr(f"{city}.map_values") or []):
         data = om.MFnDoubleArrayData().create(om.MDoubleArray(values))
         _plug(city, "map_values").setMObject(data)
@@ -113,7 +123,10 @@ def _store_map(city):
 
 def painted_map(city):
     """The painted map stored on the node, or None when nothing is stored."""
-    values = cmds.getAttr(f"{city}.map_values") or []
+    return _map(city, cmds.getAttr(f"{city}.map_values") or [])
+
+
+def _map(city, values):
     if not values:
         return None
     columns = cmds.getAttr(f"{city}.map_columns")
@@ -159,24 +172,31 @@ def _computed(city):
     )
 
 
-def _layout(city):
-    """The layout at the city's stored grid angle: the C++ node's outputs, or generate()."""
-    _store_map(city)
+def _layout(city, map_values):
+    """The layout for this map at the city's stored grid angle: the C++ node's outputs, or
+    generate(). The stored map stays as it was: only redraw changes it, after its checks."""
     if _cpp(city):
-        return _computed(city)
-    angle = cmds.getAttr(f"{city}.grid_angle")
+        stored = cmds.getAttr(f"{city}.map_values") or []
+        _store_map(city, map_values)  # the C++ node reads the map from itself
+        try:
+            return _computed(city)
+        finally:
+            _store_map(city, stored)
+    return _generate(city, map_values, cmds.getAttr(f"{city}.grid_angle"))
+
+
+def _generate(city, map_values, angle):
     with _refused():
-        return generate(outline(city), centers(city), params(city), painted_map(city), angle)
+        painted = _map(city, map_values)
+        return generate(outline(city), centers(city), params(city), painted, angle)
 
 
 def _fit_angle(city):
     """The grid angle generate() picks for the outline now."""
     if _cpp(city):
-        _computed(city)  # refuses bad input as generate() does
+        layout(city)  # refuses bad input as generate() does
         return cmds.getAttr(f"{city}.fit_angle")
-    _store_map(city)
-    with _refused():
-        return generate(outline(city), centers(city), params(city), painted_map(city)).angle
+    return _generate(city, _map_values(city), None).angle
 
 
 def _connect_center(city, position):
@@ -247,95 +267,200 @@ def add_center(city):
 def redraw(city):
     """Redraws the city from its inputs and settings, adding no undo step. Returns warnings.
 
-    Raises CityError on bad input, leaving the last good city as it is.
+    Raises CityError on bad input, leaving the last good city as it is: everything is read and
+    checked before anything is written.
     """
-    layout = _layout(city)
-    placed = _placed(city)
-    unlocked = [(path, lot_ids) for path, locked, lot_ids, _ in placed if not locked]
-    lost = lost_lots([(path.split("|")[-1], lot_ids) for path, lot_ids in unlocked], _ids(layout))
+    map_values = _map_values(city)
+    layout = _layout(city, map_values)
+    stands = placed(city)
+    copies = _copies(stands)
+    lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))
     if lost:
         named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
         raise CityError(
             f"this edit removes lots under unlocked placements ({named}), so the city stopped: "
             "lock or remove those placements, or undo the edit"
         )
-    _follow(placed, layout)
-    stands = _stands(city, placed)
+    moves = _frame_moves(stands, layout)
+    drawing = draw.ready(city, layout)
+    _lock_stages(stands + copies)
+    # From here on it only writes.
+    _store_map(city, map_values)
+    if moves or copies:
+        with draw._undo_off():
+            for copy in copies:  # before a frame moves with one inside
+                _join(city, copy.path, stands)
+            for frame, place in moves:
+                draw.stand(frame, place)
+        stands = placed(city)
     hidden = set()
-    for _, locked, lot_ids, corners in stands:  # spec req 11
-        hidden.update(lot_ids if lot_ids and not locked else covered(corners, layout.boxes))
-    draw.update(city, layout, hidden)
+    for p in stands:  # spec req 11
+        on_lots = p.lot_ids and not p.locked
+        hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
+    copied_boxes = draw.update(drawing, layout, hidden)
     shape = parse_outline(outline(city)) if stands else ()
-    return _too_small(layout) + _street_warnings(stands, layout, shape)
+    return _too_small(layout) + copied_boxes + _street_warnings(stands, layout, shape)
 
 
 def layout(city):
     """The layout the city shows: generate() on its inputs, at its stored grid angle."""
-    return _layout(city)
+    return _layout(city, _map_values(city))
 
 
 def _ids(layout):
     return {lot.id for lot in layout.lots}
 
 
-def _placed(city):
-    """(long path, locked, lot ids, link index) of each placement. Reading each link's value
-    cleans it, so the next lock change dirties the city again."""
-    plug = _plug(city, "placements")
-    placed = []
-    for index in plug.getExistingArrayAttributeIndices():
-        link = plug.elementByLogicalIndex(index)
-        if link.isDestination:  # a removed placement leaves its element unlinked
-            path = om.MFnDagNode(link.source().node()).fullPathName()
-            placed.append((path, link.asBool(), cmds.getAttr(f"{path}.lotIds") or [], index))
-    return placed
+@dataclass(frozen=True)
+class Placed:
+    """One placement as it stands in the world, in scene units."""
+
+    path: str  # long
+    locked: bool
+    lot_ids: tuple[str, ...]  # empty for a free placement
+    translate: tuple[float, float, float]
+    turn: float  # rotateY
+    extent: tuple[float, ...]  # citylayout.footprint's
+
+    @property
+    def name(self):
+        return self.path.split("|")[-1]
+
+    @property
+    def corners(self):
+        x, _, z = self.translate
+        return footprint(self.extent, (x, z), self.turn)
 
 
-def _stands(city, placed):
-    """(name, locked, lot ids, footprint corners) of each placement where it stands now. Reading
-    its matrix link cleans it, so the next move dirties the city again."""
-    matrices = _plug(city, "placement_matrices")
-    stands = []
-    for path, locked, lot_ids, index in placed:
-        matrices.elementByLogicalIndex(index).asMObject()
-        x, _, z = cmds.getAttr(f"{path}.translate")[0]
-        corners = footprint(cmds.getAttr(f"{path}.extent"), (x, z), cmds.getAttr(f"{path}.rotateY"))
-        stands.append((path.split("|")[-1], locked, lot_ids, corners))
-    return stands
+def _stand(path, locked, lot_ids, world):
+    """A placement's record, from its world matrix as 16 numbers, in centimeters."""
+    to_ui = om.MDistance.internalToUI
+    return Placed(
+        path=path,
+        locked=locked,
+        lot_ids=tuple(lot_ids or ()),
+        translate=tuple(to_ui(v) for v in world[12:15]),
+        turn=world_yaw(path.split("|")[-1], world),
+        extent=tuple(cmds.getAttr(f"{path}.extent")),
+    )
+
+
+def placed(city):
+    """The city's placements where they stand now. Refuses a tilted, scaled or sheared one.
+
+    Reading each one's links cleans them, so its next move or lock change dirties the city again.
+    """
+    links, matrices, found = _plug(city, "placements"), _plug(city, "placement_matrices"), []
+    for index in links.getExistingArrayAttributeIndices():
+        link = links.elementByLogicalIndex(index)
+        if not link.isDestination:  # a removed placement leaves its element unlinked
+            continue
+        path = om.MFnDagNode(link.source().node()).fullPathName()
+        world = om.MFnMatrixData(matrices.elementByLogicalIndex(index).asMObject()).matrix()
+        lot_ids = cmds.getAttr(f"{path}.lotIds")
+        found.append(_stand(path, link.asBool(), lot_ids, tuple(world)))
+    return found
+
+
+def _copies(stands):
+    """The placements linked to no city, as the locked free ones _join makes them (spec req 18)."""
+    known = {p.path for p in stands}
+    return [
+        _stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]"))
+        for path in cmds.ls("*.lotFrame", objectsOnly=True, long=True)
+        if path not in known
+        and not cmds.listConnections(f"{path}.locked", source=False, type="cityLayout")
+    ]
+
+
+def link(city, path):
+    """Links a placement to the city."""
+    index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
+    cmds.connectAttr(f"{path}.locked", f"{city}.placements[{index}]")
+    cmds.connectAttr(f"{path}.worldMatrix[0]", f"{city}.placement_matrices[{index}]")
+
+
+def cut_links(node):
+    """Cuts what still links a placement and a city when one of them leaves the scene.
+
+    Deleting a node cuts its links, but undoing its creation leaves the ones _join made, which
+    isn't in the undo queue: Maya then crashes once it frees the node. A redo joins it again.
+    """
+    cut = om.MDGModifier()
+    for plug in om.MFnDependencyNode(node).getConnections():
+        for end in (plug, *plug.destinations()):
+            if om.MFnAttribute(end.attribute()).name in ("placements", "placement_matrices"):
+                cut.disconnect(end.source(), end)
+    cut.doIt()
+
+
+def _join(city, path, stands):
+    """Links a copied placement to the city, locked and free, where it stands.
+
+    A copy sits in its original's lot frame, which moves. Taking it out would break undo and redo,
+    which put it back there, and so would writing its translate or rotateY. So it stays, and stops
+    following: the frame's place goes into its offset matrix.
+    """
+    frames = [lot_frame_of(p.path) for p in stands]
+    if any(frame and path.startswith(f"{frame}|") for frame in frames):
+        around = cmds.getAttr(f"{path}.parentMatrix[0]")  # its own offset matrix is in it
+        cmds.setAttr(f"{path}.offsetParentMatrix", around, type="matrix")
+        cmds.setAttr(f"{path}.inheritsTransform", False)
+    cmds.setAttr(f"{path}.lotIds", 0, type="stringArray")
+    cmds.setAttr(f"{path}.locked", True)
+    link(city, path)
+
+
+def _lock_stages(stands):
+    """Makes each asset's USD layers read-only, so nothing moves inside its stage (spec req 13).
+    Maya doesn't save that with the scene, nor keep it on a copy, so every redraw sets it."""
+    for one in stands:
+        for shape in cmds.ls(one.path, dag=True, type="mayaUsdProxyShape", long=True):
+            from mayaUsd import ufe  # here, as only a stage shape means its plug-in is loaded
+
+            for layer in ufe.getStage(shape).GetLayerStack():
+                layer.SetPermissionToEdit(False)
 
 
 def _street_warnings(stands, layout, shape):
     """A warning for each placement reaching past its block or the outline (spec req 15)."""
     here, warnings = _ids(layout), []
-    for name, _, lot_ids, corners in stands:
-        if lot_ids and here.issuperset(lot_ids):
-            center = lot_frame(lot_ids, layout)[:2]
+    for p in stands:
+        if p.lot_ids and here.issuperset(p.lot_ids):
+            center = lot_frame(p.lot_ids, layout)[:2]
             block = next(b for b in layout.blocks if point_in_polygon(center, b))
-            if leaves(corners, block):
-                warnings.append(f"{name} leaves its block")
-        if leaves(corners, shape):
-            warnings.append(f"{name} leaves the outline")
+            if leaves(p.corners, block):
+                warnings.append(f"{p.name} leaves its block")
+        if leaves(p.corners, shape):
+            warnings.append(f"{p.name} leaves the outline")
     return warnings
 
 
-def _follow(placed, layout):
-    """Moves unlocked placements with their lots, keeping the artist's nudge (spec req 12).
-    Every placement whose lots are all here then remembers their frame, so a locked one that
-    is unlocked later stays where it is and follows from there."""
-    here = _ids(layout)
-    with draw._undo_off():
-        for path, locked, lot_ids, _ in placed:
-            if not lot_ids or not here.issuperset(lot_ids):
-                continue
-            old, new = tuple(cmds.getAttr(f"{path}.frame")), lot_frame(lot_ids, layout)
-            if old == new:
-                continue
-            if not locked:
-                x, y, z = cmds.getAttr(f"{path}.translate")[0]
-                (x, z), turn = follow((x, z), cmds.getAttr(f"{path}.rotateY"), old, new)
-                cmds.setAttr(f"{path}.translate", x, y, z)
-                cmds.setAttr(f"{path}.rotateY", turn)
-            cmds.setAttr(f"{path}.frame", new, type="doubleArray")
+def _frame_moves(stands, layout):
+    """(lot frame, its new place) of each unlocked placement whose lots moved, carrying it along
+    with the artist's nudge (spec req 12). Refuses a placement taken out of its frame."""
+    moves = []
+    for p in stands:
+        if p.locked or not p.lot_ids:
+            continue
+        frame = lot_frame_of(p.path)
+        if not frame or not p.path.startswith(f"{frame}|"):
+            raise CityError(
+                f"{p.name} isn't under its lot frame, so it can't follow its lot: undo that, or "
+                f"press Lock / Unlock on {p.name}"
+            )
+        place = lot_frame(p.lot_ids, layout)
+        x, _, z = cmds.getAttr(f"{frame}.translate")[0]
+        now = (x, z, -cmds.getAttr(f"{frame}.rotateY"))
+        if any(abs(a - b) > 1e-9 for a, b in zip(now, place, strict=True)):
+            moves.append((frame, place))
+    return moves
+
+
+def lot_frame_of(path):
+    """The lot frame made for a placement, or None. A locked or free one has none."""
+    linked = cmds.listConnections(f"{path}.lotFrame", destination=False)
+    return cmds.ls(linked, long=True)[0] if linked else None
 
 
 def refit_grid(city):

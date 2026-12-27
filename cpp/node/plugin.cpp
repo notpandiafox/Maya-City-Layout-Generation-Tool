@@ -21,6 +21,7 @@
 #include <maya/MGlobal.h>
 #include <maya/MMatrix.h>
 #include <maya/MNodeClass.h>
+#include <maya/MPlug.h>
 #include <maya/MPoint.h>
 #include <maya/MPxNode.h>
 #include <maya/MStringArray.h>
@@ -124,7 +125,7 @@ MStatus CityLayoutNode::initialize() {
     compound.setArray(true);
     addAttribute(centers);
     MFnMessageAttribute link;
-    for (const char* name : {"boxes", "streets", "placement_group"}) {
+    for (const char* name : {"boxes", "streets", "cube", "placement_group"}) {
         addAttribute(link.create(name, name));
     }
     MObject placements = numeric.create("placements", "placements", MFnNumericData::kBoolean, 0);
@@ -238,12 +239,20 @@ MStatus CityLayoutNode::compute(const MPlug& plug, MDataBlock& block) {
         return MS::kUnknownParameter;
     }
     try {
+        // A deleted curve or center leaves its last value here, so connections are what count.
         // Python reads the curve before generate() checks anything: its refusal comes first.
+        if (!MPlug(thisMObject(), outline).isDestination()) {
+            throw LayoutError("the city's curve was deleted: undo the delete");
+        }
         std::vector<Point> points = sample(block.inputValue(outline));
         std::vector<Point> spots;
+        MPlug linked(thisMObject(), centers);
         MArrayDataHandle elements = block.inputArrayValue(centers);
         for (unsigned i = 0; i < elements.elementCount(); ++i) {
             elements.jumpToArrayElement(i);
+            if (!linked.elementByLogicalIndex(elements.elementIndex()).isDestination()) {
+                continue;
+            }
             MDataHandle element = elements.inputValue();
             spots.push_back({MDistance::internalToUI(element.child(center[0]).asDouble()),
                              MDistance::internalToUI(element.child(center[2]).asDouble())});

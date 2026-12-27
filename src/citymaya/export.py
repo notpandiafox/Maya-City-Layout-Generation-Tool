@@ -26,21 +26,25 @@ def _records(city):
 
     return tuple(
         Placement(
-            name=path.split("|")[-1],
-            asset=cmds.getAttr(f"{path}.asset"),
-            translate=tuple(cmds.getAttr(f"{path}.translate")[0]),
-            rotate_y=cmds.getAttr(f"{path}.rotateY"),
-            lot_ids=tuple(cmds.getAttr(f"{path}.lotIds") or ()),
-            locked=cmds.getAttr(f"{path}.locked"),
-            source=path,
+            name=placed.name,
+            asset=cmds.getAttr(f"{placed.path}.asset"),
+            translate=placed.translate,
+            rotate_y=placed.turn,
+            lot_ids=placed.lot_ids,
+            locked=placed.locked,
+            source=placed.path,
         )
-        for path in placements.find(city)
+        for placed in scene.placed(city)
     )
 
 
 def check(city):
-    """Refuses while an unlocked placement's lots are gone: the city is stopped on a lost lot."""
+    """Reads the assets' files again, refusing one the city can't use, and refuses while an unlocked
+    placement's lots are gone: the city is stopped on a lost lot."""
     cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
+    broken = placements.refresh(city)
+    if broken:
+        raise CityError("; ".join(broken))
     from cityusd import LostLot
     from cityusd.lost import check_lots
 
@@ -59,5 +63,5 @@ def export(city, folder):
     meters_per_unit = om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
     try:
         write_city(folder, scene.layout(city), scene.params(city), _records(city), meters_per_unit)
-    except (OSError, ValueError) as error:  # a missing or broken asset, an unwritable folder
+    except (OSError, ValueError) as error:  # an unwritable folder, an asset gone since
         raise CityError(str(error)) from None

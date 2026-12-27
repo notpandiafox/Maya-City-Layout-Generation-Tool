@@ -3,7 +3,7 @@
 import math
 
 import pytest
-from drawn import layout, usda
+from drawn import layout, usda, where
 from maya import cmds
 from pxr import Gf, Sdf, Usd, UsdGeom
 
@@ -76,14 +76,9 @@ def test_the_export_opens_and_matches_the_scene(city, tmp_path):
     assert sorted(placed) == sorted(placements.find(city))
     cache = UsdGeom.XformCache()
     for node, prim in placed.items():
-        # Translate and rotateY in scene units; Maya's matrices are always in centimeters.
-        turn = Gf.Rotation(Gf.Vec3d(0, 1, 0), cmds.getAttr(f"{node}.rotateY"))
-        moved = Gf.Vec3d(*cmds.getAttr(f"{node}.translate")[0])
-        expected = Gf.Matrix4d().SetRotate(turn) * Gf.Matrix4d().SetTranslate(moved)
-        group = node.rsplit("|", 1)[0]  # the placements' group, which stays at the origin
-        assert cmds.xform(group, query=True, worldSpace=True, matrix=True) == [
-            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
-        ]  # fmt: skip
+        *moved, turn = where(node)
+        turned = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 1, 0), turn))
+        expected = turned * Gf.Matrix4d().SetTranslate(Gf.Vec3d(*moved))
         actual = cache.GetLocalToWorldTransform(prim)  # meters, Y-up: no unit scale or turn
         for row in range(4):
             assert tuple(actual.GetRow(row)) == pytest.approx(tuple(expected.GetRow(row)), abs=1e-6)
@@ -94,6 +89,37 @@ def test_the_export_opens_and_matches_the_scene(city, tmp_path):
     ]
     assert len(hidden) >= 4  # the swaps' three lots, and what the free tower stands over
     assert list(boxes.GetInvisibleIdsAttr().Get()) == sorted(box_id(i) for i in hidden)
+
+
+def _regroup(city, **moved):
+    """Puts the free tower under a group moved this way. Returns the tower's new path."""
+    (free,) = [p for p in placements.find(city) if not cmds.getAttr(f"{p}.lotIds")]
+    group = cmds.createNode("transform")
+    cmds.xform(group, **moved)
+    return cmds.ls(cmds.parent(free, group, relative=True), long=True)[0]
+
+
+def test_an_asset_moved_by_a_parent_exports_where_it_shows(city, tmp_path):
+    free = _regroup(city, translation=(20, 3, 5), rotation=(0, 40, 0))
+    export.export(city, tmp_path / "out")
+    stage = _open(tmp_path / "out")  # kept: a prim dies with its stage
+    prim = _placed(stage)[free]
+    bound = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default"]).ComputeWorldBound(prim)
+    box = bound.ComputeAlignedRange()
+    assert (*box.min, *box.max) == pytest.approx(cmds.exactWorldBoundingBox(free), abs=1e-3)
+
+
+def test_the_export_refuses_a_tilted_asset(city, tmp_path):
+    _regroup(city, rotation=(10, 0, 0))
+    with pytest.raises(CityError, match="is tilted, scaled or sheared"):
+        export.export(city, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_folder_that_cant_be_written_is_refused(city, tmp_path):
+    (tmp_path / "out").write_text("a file, not a folder")
+    with pytest.raises(CityError, match="out"):
+        export.export(city, tmp_path / "out")
 
 
 def test_the_export_is_refused_while_the_city_is_stopped_on_a_lost_lot(city, tmp_path):

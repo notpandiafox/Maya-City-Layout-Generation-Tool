@@ -80,7 +80,7 @@ def city(request):
 
 
 def _set_map(city, values):
-    """The map as a loaded image leaves it. scene.layout copies the image into map_values,
+    """The map as a loaded image leaves it. A redraw copies the image into map_values,
     which is all the C++ node reads, so both are set."""
     for name in ("map_image_values", "map_values"):
         cmds.setAttr(f"{city}.{name}", values, type="doubleArray")
@@ -213,3 +213,21 @@ def test_an_open_curve_gives_ok_false(city):
     shape = cmds.listRelatives(curve, shapes=True)[0]
     cmds.connectAttr(f"{shape}.worldSpace[0]", f"{city}.outline", force=True)
     assert _cpp(city) == good | {"ok": False, "error_message": _python_message(city)}
+
+
+def test_a_deleted_center_stops_pulling(city):
+    before = _cpp(city)
+    cmds.delete(_centers(city)[1])
+    after = _cpp(city)
+    assert after != before
+    assert after == _python(city)
+    cmds.undo()
+    assert _cpp(city) == before
+
+
+def test_a_deleted_curve_gives_ok_false_until_undone(city):
+    good = _cpp(city)
+    cmds.delete(_curve(city))
+    assert _cpp(city) == good | {"ok": False, "error_message": _python_message(city)}
+    cmds.undo()
+    assert _cpp(city) == good

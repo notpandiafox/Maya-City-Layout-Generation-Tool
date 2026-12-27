@@ -1,7 +1,7 @@
 """M7: Swap, place, remove. A placement is a transform holding an asset at true size, scale 1."""
 
 import pytest
-from drawn import assert_drawn, layout, usda
+from drawn import assert_drawn, layout, usda, where
 from maya import cmds
 
 from citylayout.geometry import area_centroid, parse_outline
@@ -39,6 +39,8 @@ def _tallest(city, count):
 
 def _size(placement):
     """The placement's world bounding box size, set straight at the origin to measure it."""
+    placements.toggle_lock([placement])  # out of its turned lot frame
+    placement = placement.split("|")[-1]
     cmds.setAttr(f"{placement}.translate", 0, 0, 0)
     cmds.setAttr(f"{placement}.rotateY", 0)
     x0, y0, z0, x1, y1, z1 = cmds.exactWorldBoundingBox(placement)
@@ -81,7 +83,7 @@ def test_a_placement_moves_and_turns_but_never_scales_or_tilts(city, tower, make
     assert (cmds.getAttr(f"{placement}.rotateX"), cmds.getAttr(f"{placement}.rotateZ")) == (0, 0)
     cmds.move(5, 0, 7, placement, absolute=True)
     cmds.setAttr(f"{placement}.rotateY", 25)
-    assert cmds.getAttr(f"{placement}.translate")[0] == pytest.approx((5, 0, 7))
+    assert where(placement)[:3] == pytest.approx((5, 0, 7), abs=1e-6)
     assert cmds.getAttr(f"{placement}.rotateY") == pytest.approx(25)
 
 
@@ -105,8 +107,8 @@ def test_swapping_several_boxes_puts_each_asset_on_its_lot_and_hides_the_boxes(c
         assert cmds.getAttr(f"{placement}.asset") == tower
         assert cmds.getAttr(f"{placement}.locked") is False
         x, z = by_id[lot_id].center
-        assert cmds.getAttr(f"{placement}.translate")[0] == pytest.approx((x, 0, z))
-        assert cmds.getAttr(f"{placement}.rotateY") == pytest.approx(-drawn.angle)
+        assert where(placement) == pytest.approx((x, 0, z, -drawn.angle))
+        assert cmds.getAttr(f"{placement}.translate")[0] == (0, 0, 0)  # its nudge: none yet
     assert sorted(placements.find(city)) == sorted(cmds.ls(made, long=True))
     assert cmds.ls(selection=True, long=True) == cmds.ls(made, long=True)
     assert_drawn(city, drawn, hidden=lot_ids)
@@ -233,8 +235,7 @@ def test_one_building_over_two_boxes_is_one_asset_centered_between_them(city, to
     live.tick()
     lots, (x, z), _, _ = lot_rectangle(lot_ids, plain)
     assert sorted(cmds.getAttr(f"{placement}.lotIds")) == sorted(lot_ids) == list(lots)
-    assert cmds.getAttr(f"{placement}.translate")[0] == pytest.approx((x, 0, z))
-    assert cmds.getAttr(f"{placement}.rotateY") == pytest.approx(-plain.angle)
+    assert where(placement) == pytest.approx((x, 0, z, -plain.angle))
     assert cmds.getAttr(f"{placement}.locked") is False
     assert_drawn(city, plain, hidden=lot_ids)
     cmds.undo()
@@ -262,4 +263,15 @@ def test_one_building_across_a_street_is_refused(city, tower):
     right = by_numbers[(i + 1, j, *lot_numbers(left)[2:])]
     with pytest.raises(CityError, match="street between blocks"):
         placements.swap(city, [boxes[left], boxes[right]], tower, one_building=True)
+    assert placements.find(city) == []
+
+
+def test_one_building_refuses_a_lot_whose_box_is_gone(city, tower):
+    before = {box.lot_id for box in layout(city).boxes}
+    cmds.setAttr(f"{city}.min_density", 0.0)  # fewer lots are built on
+    live.tick()
+    now = layout(city)
+    empty = min(before & {lot.id for lot in now.lots} - {box.lot_id for box in now.boxes})
+    with pytest.raises(CityError, match=f"no box stands on {empty} now"):
+        placements.swap(city, [scene.draw.boxes(city)[empty]], tower, one_building=True)
     assert placements.find(city) == []

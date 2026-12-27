@@ -192,7 +192,7 @@ export records match the world; moving a drawn group is refused.
 
 **M15. Lot frames.** Each unlocked lot asset is the child of `<name>Frame` under
 `cityPlacements`, with locked channels, set from `rules.lot_frame` (translate, `rotateY = -angle`)
-through OpenMaya on each redraw. Lock moves the asset to `cityPlacements` and deletes its frame;
+on each redraw, with undo off. Lock moves the asset to `cityPlacements` and deletes its frame;
 Unlock makes a frame and moves it in, both keeping where it stands, each one undo step. Swap makes
 the frame, Remove deletes it. `rules.follow`, the `frame` attribute and `scene._follow` are
 deleted. The lost-lot rule and the USD export are unchanged.
@@ -200,20 +200,24 @@ deleted. The lost-lot rule and the USD export are unchanged.
 leave the asset exactly where it was; Lock then Unlock keep the world position; save and reopen
 keep the frames.
 
-**M16. Nodes found by their links.** The city node gets a `cube` message link, read with
-`draw._linked`. A box is a child of `cityBoxes` that instances the cube and has a `lotId`; a copy
-(which has its own shape) is ignored, with a warning naming it. Remove and Lock act only on the
-city's linked placements and their frames. Each redraw links unlinked placement copies under
-`cityPlacements` as locked free placements where they stand.
+**M16. Nodes found by their links.** The city node gets a `cube` message link to the cube's shape,
+read with `draw._linked`. A box is a child of `cityBoxes` that instances that shape and has a
+`lotId`; a copy (which has its own shape) is ignored, with a warning naming it. Remove and Lock act
+only on the city's linked placements and their frames. Each redraw links the placements linked to
+no city, which are copies, as locked free ones where they stand; adding a stage shape queues one. A
+copy stays in its original's lot frame but stops following it, through its offset matrix, as undo
+and redo put it back there. Undoing a copy cuts its links, which Maya would crash on.
 *Tests:* Remove on a box under a group with an `asset` attribute deletes nothing; a stray child of
 `cityBoxes` never becomes a box; a copied box is ignored and the original still updates; a
 copied asset hides the boxes under it and is in the export records.
 
 **M17. One asset size.** One `cityusd` function gives an asset file's extent and units, counting
-the default, proxy and render purposes on its default prim; Swap, Place and `cityusd.covers` all
-use it. On scene open (an after-open callback in `live.start`) and before Export USD, every asset's
-extent and units are read again and its layer reloaded. Swap and Place warn when the default prim
-has its own transform.
+the default, proxy and render purposes on its default prim, at the first frame of an animated one;
+Swap, Place and `cityusd.covers` all use it. On scene open (an after-open callback in `live.start`)
+and before Export USD, every asset's extent and units are read again and its layers reloaded, but
+for one with unsaved edits. A file that can't be used keeps its size with a warning on open, and
+stops the export. Swap and Place refuse an asset with no default prim, and warn when it has its own
+transform.
 *Tests (mayapy and USD):* a proxy-only asset gets its real size; an asset file made bigger hides
 the same boxes in Maya after reopen as in the export; a default-prim transform warns.
 
@@ -236,5 +240,6 @@ Every acceptance criterion in the spec has a passing test, the four feedback-loo
 - **Scenes saved before M11** keep unlocked scale on their placements. There are no real users
   yet, so they aren't migrated.
 - **Scenes saved before M15** have no lot frames. They aren't migrated either.
-- **Locking an asset's USD layers** (M14's spike) may not stop every edit inside its stage. If it
-  doesn't, that stays a known limit.
+- **Locking an asset's USD layers:** M14's spike showed move, rotate, hide, delete and attribute
+  edits all refused. mayaUSD doesn't save the locks with the scene, so each redraw sets them. An
+  asset's file is locked for the whole scene, so another stage of it there is read-only too.

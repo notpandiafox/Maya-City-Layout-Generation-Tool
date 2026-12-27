@@ -151,14 +151,19 @@ def lot_frame(lot_ids, layout):
     return (*_span(lots, layout.angle)[0], layout.angle)
 
 
-def follow(translate, rotate_y, old, new):
-    """Where an unlocked placement stands, (x, z) and rotateY, once its lot frame moves from `old`
-    to `new` (each from lot_frame): its offset and turn on the frame are kept (spec req 12)."""
-    (x, z), (x0, z0, a0), (x1, z1, a1) = translate, old, new
-    c, s = math.cos(math.radians(a1 - a0)), math.sin(math.radians(a1 - a0))
-    dx, dz = x - x0, z - z0
-    # The grid angle turns +X toward +Z; Maya's rotateY turns it the other way.
-    return (x1 + dx * c - dz * s, z1 + dx * s + dz * c), rotate_y - (a1 - a0)
+def world_yaw(name, matrix):
+    """The rotateY of a node from its world matrix, 16 values row by row. Refuses any tilt, scale
+    or shear left over, whatever it came from: a footprint can't show it (spec req 13)."""
+    turn = math.degrees(math.atan2(-matrix[2], matrix[0]))
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    axes = (*matrix[0:3], *matrix[4:7], *matrix[8:11])
+    upright = (c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c)
+    if any(abs(a - u) > 1e-5 for a, u in zip(axes, upright, strict=True)):  # 1 mm in 100 m
+        raise CityError(
+            f"{name} is tilted, scaled or sheared (by itself, a parent, its rotate axis or its "
+            "offset matrix), and assets only move and turn on the ground: undo that edit"
+        )
+    return turn
 
 
 def lost_lots(placed, lot_ids):

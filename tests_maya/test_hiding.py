@@ -80,6 +80,7 @@ def test_a_locked_placement_hides_what_it_overlaps_not_its_old_lot(city, asset):
     box = min(layout(city).boxes, key=lambda b: abs(math.hypot(*b.center) - 60))
     (placement,) = placements.swap(city, _nodes(city, [box]), asset((4.0, 2.0, 30.0)))
     placements.toggle_lock([placement])
+    placement = placement.split("|")[-1]  # its path changed: it left its lot frame
     live.tick()
     assert_drawn(city, layout(city), hidden=[box.lot_id])  # standing over its own box
     cmds.setAttr(f"{city}.grid_angle", cmds.getAttr(f"{city}.grid_angle") + 20)  # lots move ~20

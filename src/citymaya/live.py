@@ -9,10 +9,11 @@ fires only when a clean plug turns dirty; the redraw reads every input, which cl
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import scene
+from citymaya import placements, scene
 from citymaya.node import NAME
 from citymaya.rules import CityError
 
+STAGE = "mayaUsdProxyShape"
 PERIOD = 0.03  # seconds between timer checks
 
 _callbacks = []  # the plug-in's own callback ids, removed by stop()
@@ -30,6 +31,7 @@ def _watch(node, *_):
             om.MNodeMessage.addNodeDestroyedCallback(node, lambda *_: _forget(key)),
         ]
         _watched[key] = (handle, ids)
+        _pending.add(key)  # opening a scene dirties nothing, but its assets' stages need locking
 
 
 def _forget(key):
@@ -40,11 +42,34 @@ def _forget(key):
     _warned.pop(key, None)
 
 
+def _added(node, *_):
+    """An asset copied with Ctrl+D dirties no city: it isn't linked to one yet."""
+    if om.MFnDependencyNode(node).typeName == STAGE:
+        _pending.update(_watched)
+
+
+def _removed(node, *_):
+    """An undo of a copy, or of Create city, leaves links no other undo step will cut."""
+    fn = om.MFnDependencyNode(node)
+    if fn.typeName == NAME or fn.hasAttribute("lotFrame"):
+        scene.cut_links(node)
+        _pending.update(_watched)
+
+
+def _opened(*_):
+    """An asset's file can have changed since the scene was saved."""
+    for city in cmds.ls(type=NAME):
+        for warning in placements.refresh(city):
+            cmds.warning(f"{city}: {warning}")
+
+
 def _redraw(city, key):
     try:
         message = "; ".join(scene.redraw(city))
     except CityError as error:
         message = str(error)
+    except Exception as error:  # the timer's only boundary: a traceback here would repeat
+        message = f"the update failed ({type(error).__name__}: {error})"
     if message and message != _warned.get(key):
         cmds.warning(f"{city}: {message}")
     _warned[key] = message
@@ -56,13 +81,19 @@ def tick(*_):
         key = _pending.pop()
         handle, _ = _watched[key]
         if handle.isValid():  # a deleted city waits in the undo queue: skip it
+            changed = cmds.file(query=True, modified=True)
             _redraw(om.MFnDependencyNode(handle.object()).name(), key)
+            cmds.file(modified=changed)  # only an edit asks to be saved, not the redraw after it
             _pending.discard(key)  # the redraw stored the painted map on the city: not a change
 
 
 def start():
     """Watches every city node made from now on. The plug-in calls this when it loads."""
     _callbacks.append(om.MDGMessage.addNodeAddedCallback(_watch, NAME))
+    _callbacks.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterOpen, _opened))
+    # By a type Maya always has: mayaUSD may not be loaded yet.
+    _callbacks.append(om.MDGMessage.addNodeAddedCallback(_added, "surfaceShape"))
+    _callbacks.append(om.MDGMessage.addNodeRemovedCallback(_removed, "dependNode"))
     _callbacks.append(om.MTimerMessage.addTimerCallback(PERIOD, tick))
 
 
