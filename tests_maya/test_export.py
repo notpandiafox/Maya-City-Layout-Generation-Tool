@@ -116,6 +116,12 @@ def test_the_export_refuses_a_tilted_asset(city, tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+def test_a_folder_that_cant_be_written_is_refused(city, tmp_path):
+    (tmp_path / "out").write_text("a file, not a folder")
+    with pytest.raises(CityError, match="out"):
+        export.export(city, tmp_path / "out")
+
+
 def test_the_export_is_refused_while_the_city_is_stopped_on_a_lost_lot(city, tmp_path):
     cmds.setAttr(f"{city}.lots_per_side", 1)  # the swaps' lots (a, b) = (0, 1), (1, 1) are gone
     live.tick()

@@ -61,7 +61,7 @@ def _swap():
     asset = _asset_file("Swap boxes for a USD asset")
     if asset:
         made = placements.swap(city, selected, asset, one_building=options["one_building"])
-        return placements.fit_warnings(city, made)
+        return placements.fit_warnings(city, made) + placements.transform_warnings(asset)
     return []
 
 
@@ -70,6 +70,7 @@ def _place():
     asset = _asset_file("Place a USD asset")
     if asset:
         placements.place(city, asset)
+        return placements.transform_warnings(asset)
     return []
 
 

@@ -38,13 +38,18 @@ def lock(node, attributes=("translate", "rotate", "scale", "shear")):
         cmds.setAttr(f"{node}.{attribute}", lock=True)
 
 
+def set_locked(node, attribute, *value):
+    """Sets an attribute that is locked for the artist, opening its lock to do it."""
+    cmds.setAttr(f"{node}.{attribute}", lock=False)
+    cmds.setAttr(f"{node}.{attribute}", *value)
+    cmds.setAttr(f"{node}.{attribute}", lock=True)
+
+
 def stand(frame, place):
-    """Puts a lot frame at its `place` (x, z, grid angle), opening its locks to move it."""
+    """Puts a lot frame at its `place` (x, z, grid angle)."""
     x, z, angle = place
-    for name, value in (("translate", (x, 0, z)), ("rotate", (0, -angle, 0))):
-        cmds.setAttr(f"{frame}.{name}", lock=False)
-        cmds.setAttr(f"{frame}.{name}", *value)
-        cmds.setAttr(f"{frame}.{name}", lock=True)
+    set_locked(frame, "translate", x, 0, z)
+    set_locked(frame, "rotate", 0, -angle, 0)
 
 
 _DRAWN = {"boxes": "boxes group", "streets": "street ground", "cube": "hidden cube cityBox"}

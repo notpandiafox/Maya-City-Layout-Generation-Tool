@@ -5,9 +5,10 @@ import math
 import os
 from pathlib import Path
 
-from pxr import Gf, Sdf, Tf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
-from citylayout.footprint import asset_extent, covered, footprint
+from citylayout.footprint import covered, footprint
+from cityusd.assets import open_asset, read_asset
 from cityusd.layout import frame_center, frame_name
 from cityusd.model import Placement
 from cityusd.stage import city_layer, prim_names
@@ -23,32 +24,11 @@ def _asset_path(asset, folder):
         return Path(asset).as_posix()
 
 
-def _conversion(asset, meters_per_unit):
-    """The asset's own units over the city's, and whether it stands on Z."""
-    if not Path(asset).is_file():
-        raise FileNotFoundError(f"the asset {asset} doesn't exist")
-    try:
-        stage = Usd.Stage.Open(str(asset), Usd.Stage.LoadNone)
-    except Tf.ErrorException:  # not an OSError or ValueError: callers would show a traceback
-        raise ValueError(f"USD can't read the asset {asset}") from None
-    if not stage.GetDefaultPrim():  # what the reference points at (rule 9)
-        raise ValueError(f"the asset {asset} has no defaultPrim for the city to reference")
-    scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
-    return scale, UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z
-
-
 def covers(placement, boxes, meters_per_unit=1.0):
     """Lot ids of the boxes the placement's asset stands over, by the Maya tool's own rule
-    (citylayout.footprint), with its footprint from the asset's bounding box."""
-    scale, z_up = _conversion(placement.asset, meters_per_unit)
-    stage = Usd.Stage.Open(str(placement.asset))  # loaded: payloads count toward its bound
-    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
-    # What the reference brings in: the defaultPrim, whose own transform the placement's replaces.
-    bound = cache.ComputeUntransformedBound(stage.GetDefaultPrim()).ComputeAlignedRange()
-    if bound.IsEmpty():
-        return []
-    extent = asset_extent(bound.min, bound.max, "Z" if z_up else "Y", scale)
+    (citylayout.footprint), with its footprint from the asset's size."""
     x, _, z = placement.translate
+    extent = read_asset(placement.asset, meters_per_unit).extent
     return covered(footprint(extent, (x, z), placement.rotate_y), boxes)
 
 
@@ -95,9 +75,10 @@ def _author(stage, placements, layout, meters_per_unit):
         references.append((prim.GetPath(), placement))
         xform.AddTranslateOp(DOUBLE).Set(Gf.Vec3d(*local))
         xform.AddRotateYOp(DOUBLE).Set(turn)
-        scale, z_up = _conversion(placement.asset, meters_per_unit)
+        asset = open_asset(placement.asset, Usd.Stage.LoadNone)  # only its settings are read
+        scale = UsdGeom.GetStageMetersPerUnit(asset) / meters_per_unit
         xform.AddScaleOp(DOUBLE, "units").Set(Gf.Vec3d(scale))
-        if z_up:
+        if UsdGeom.GetStageUpAxis(asset) == UsdGeom.Tokens.z:
             xform.AddRotateXOp(DOUBLE, "upAxis").Set(-90.0)  # turns +Z up to +Y up
         prim.CreateAttribute("city:lotIds", Sdf.ValueTypeNames.StringArray).Set(
             Vt.StringArray(list(placement.lot_ids))

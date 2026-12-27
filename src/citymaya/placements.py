@@ -18,7 +18,6 @@ from pathlib import Path
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout.footprint import asset_extent
 from citylayout.geometry import area_centroid, parse_outline
 from citymaya import draw, scene
 from citymaya.rules import (
@@ -31,21 +30,46 @@ from citymaya.rules import (
 from citymaya.rules import fit_warnings as _fit
 
 
-def _conversion(asset):
-    """The scale, X turn and extent for an asset file, refusing one USD can't open."""
-    cmds.loadPlugin("mayaUsdPlugin", quiet=True)
-    from pxr import Tf, Usd, UsdGeom  # mayaUSD's, importable once its plug-in is loaded
+def _read(asset, reload=False):
+    """The asset's units and size (cityusd.assets), refusing a file the city can't use."""
+    cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
+    from cityusd.assets import read_asset
 
     try:
-        stage = Usd.Stage.Open(asset)
-    except Tf.ErrorException:
-        raise CityError(f"USD can't open {asset}") from None
-    meters, up_axis = UsdGeom.GetStageMetersPerUnit(stage), UsdGeom.GetStageUpAxis(stage)
-    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
-    bound = cache.ComputeWorldBound(stage.GetPseudoRoot()).ComputeAlignedRange()
-    size = meters / om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
-    extent = (0.0,) * 5 if bound.IsEmpty() else asset_extent(bound.min, bound.max, up_axis, size)
-    return (*asset_conversion(meters, up_axis), extent)
+        return read_asset(asset, om.MDistance(1.0, om.MDistance.uiUnit()).asMeters(), reload)
+    except (OSError, ValueError) as error:
+        raise CityError(str(error)) from None
+
+
+def _set_size(placement, units, size):
+    """Stores an asset's size on its placement, and its units on the transform under it."""
+    scale, turn_x = asset_conversion(size.meters_per_unit, size.up_axis)
+    cmds.setAttr(f"{placement}.extent", size.extent, type="doubleArray")
+    draw.set_locked(units, "scale", scale, scale, scale)
+    draw.set_locked(units, "rotate", turn_x, 0, 0)
+
+
+def refresh(city):
+    """Reads every placement's asset file again (spec req 19), adding no undo step and not marking
+    the scene as changed. Returns a warning for each file it can't use: its size then stays."""
+    paths, read, warnings = find(city), {}, []
+    changed = cmds.file(query=True, modified=True)
+    with draw._undo_off():
+        for path in paths:
+            asset = cmds.getAttr(f"{path}.asset")
+            if asset not in read:
+                try:
+                    read[asset] = _read(asset, reload=True)
+                except CityError as error:
+                    read[asset] = None
+                    warnings.append(str(error))
+            stage = cmds.ls(path, dag=True, type="mayaUsdProxyShape", long=True)
+            if read[asset] and stage:
+                units = cmds.listRelatives(stage[0], parent=True, fullPath=True)[0]
+                _set_size(path, units, read[asset])
+    cmds.file(modified=changed)
+    cmds.dgdirty(city)  # a size isn't linked to the city: live update's cue
+    return warnings
 
 
 # Everything that places a transform under its parent.
@@ -79,9 +103,10 @@ def _drop_frame(frame):
         cmds.delete(frame)
 
 
-def _new(city, asset, conversion, place, lot_ids):
-    """One placement standing at `place` (x, z, grid angle), linked to the city: unlocked in a lot
-    frame on `lot_ids`, or free and locked with none. Returns its long path."""
+def _new(city, asset, size, place, lot_ids):
+    """One placement of an asset, with its size from _read(), standing at `place` (x, z, grid angle)
+    and linked to the city: unlocked in a lot frame on `lot_ids`, or free and locked with none.
+    Returns its long path."""
     stem = re.sub(r"[^0-9A-Za-z_]|^(?=[0-9])", "_", Path(asset).stem)  # a valid Maya name
     # Maya would give the same name again under another frame, and warnings go by name.
     names = (f"{stem}{i or ''}" for i in count())
@@ -96,7 +121,6 @@ def _new(city, asset, conversion, place, lot_ids):
     cmds.setAttr(f"{placement}.asset", asset, type="string")
     cmds.setAttr(f"{placement}.lotIds", len(lot_ids), *lot_ids, type="stringArray")
     cmds.setAttr(f"{placement}.locked", not lot_ids)
-    cmds.setAttr(f"{placement}.extent", conversion[2], type="doubleArray")
     if lot_ids:
         cmds.connectAttr(f"{parent}.message", f"{placement}.lotFrame")
     else:
@@ -104,10 +128,8 @@ def _new(city, asset, conversion, place, lot_ids):
         cmds.setAttr(f"{placement}.rotateY", -place[2])
     # An asset only moves and turns on the ground: its footprint can't show anything else.
     draw.lock(placement, ("scale", "shear", "rotateX", "rotateZ"))
-    scale, turn_x, _ = conversion
     units = cmds.createNode("transform", name=f"{name}Units", parent=placement)
-    cmds.setAttr(f"{units}.scale", scale, scale, scale)
-    cmds.setAttr(f"{units}.rotateX", turn_x)
+    _set_size(placement, units, size)
     draw.lock(units, _WHOLE_TRANSFORM)
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
@@ -140,7 +162,7 @@ def swap(city, nodes, asset, one_building=False):
     rectangle of lots holding them (all in one block), and standing on all of its lots.
     """
     lot_ids = selected_lots(city, nodes)
-    conversion = _conversion(asset)
+    size = _read(asset)
     drawn = scene.layout(city)
     boxed = {box.lot_id for box in drawn.boxes}
     gone = [lot_id for lot_id in lot_ids if lot_id not in boxed]
@@ -149,11 +171,11 @@ def swap(city, nodes, asset, one_building=False):
     if one_building:
         lots = lot_rectangle(lot_ids, drawn)[0]
         with scene._one_undo_step("Swap"):
-            made = [_new(city, asset, conversion, lot_frame(lots, drawn), lots)]
+            made = [_new(city, asset, size, lot_frame(lots, drawn), lots)]
             cmds.select(made)
         return made
     with scene._one_undo_step("Swap"):
-        made = [_new(city, asset, conversion, lot_frame([i], drawn), [i]) for i in lot_ids]
+        made = [_new(city, asset, size, lot_frame([i], drawn), [i]) for i in lot_ids]
         cmds.select(made)
     return made
 
@@ -181,13 +203,23 @@ def fit_warnings(city, made):
     return warnings
 
 
+def transform_warnings(asset):
+    """A warning when the asset stands otherwise in the USD city than in Maya (spec req 19)."""
+    if not _read(asset).moved:
+        return []
+    return [
+        f"{Path(asset).name}'s default prim has a transform of its own, which the USD city "
+        "replaces: move it to a prim inside"
+    ]
+
+
 def place(city, asset):
     """A free placement of `asset` at the outline's middle, locked, for the artist to move, as
     one undo step. Returns it, selected."""
-    conversion = _conversion(asset)
+    size = _read(asset)
     middle = area_centroid(parse_outline(scene.outline(city)))
     with scene._one_undo_step("Place"):
-        placement = _new(city, asset, conversion, (*middle, 0.0), [])
+        placement = _new(city, asset, size, (*middle, 0.0), [])
         cmds.select(placement)
     return placement
 

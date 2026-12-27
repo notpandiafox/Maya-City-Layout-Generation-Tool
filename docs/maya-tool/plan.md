@@ -212,10 +212,12 @@ and redo put it back there. Undoing a copy cuts its links, which Maya would cras
 copied asset hides the boxes under it and is in the export records.
 
 **M17. One asset size.** One `cityusd` function gives an asset file's extent and units, counting
-the default, proxy and render purposes on its default prim; Swap, Place and `cityusd.covers` all
-use it. On scene open (an after-open callback in `live.start`) and before Export USD, every asset's
-extent and units are read again and its layer reloaded. Swap and Place warn when the default prim
-has its own transform.
+the default, proxy and render purposes on its default prim, at the first frame of an animated one;
+Swap, Place and `cityusd.covers` all use it. On scene open (an after-open callback in `live.start`)
+and before Export USD, every asset's extent and units are read again and its layers reloaded, but
+for one with unsaved edits. A file that can't be used keeps its size with a warning on open, and
+stops the export. Swap and Place refuse an asset with no default prim, and warn when it has its own
+transform.
 *Tests (mayapy and USD):* a proxy-only asset gets its real size; an asset file made bigger hides
 the same boxes in Maya after reopen as in the export; a default-prim transform warns.
 

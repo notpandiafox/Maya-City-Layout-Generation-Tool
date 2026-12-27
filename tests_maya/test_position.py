@@ -210,9 +210,10 @@ def test_a_city_still_updates_when_an_assets_file_is_gone(city, hall, tmp_path, 
     else:
         (tmp_path / "hall.usda").write_text("not USD")
     cmds.file(str(tmp_path / "town.ma"), open=True, force=True)
+    assert len(warnings) == 1 and "hall.usda" in warnings[0]  # its size can't be read again
     cmds.setAttr(f"{city}.block_size", 25)
     live.tick()
-    assert warnings == []
+    assert len(warnings) == 1
     drawn = layout(city)
     (record,) = scene.placed(city)
     assert_drawn(city, drawn, hidden=covered(record.corners, drawn.boxes))

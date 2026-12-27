@@ -9,7 +9,7 @@ fires only when a clean plug turns dirty; the redraw reads every input, which cl
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import scene
+from citymaya import placements, scene
 from citymaya.node import NAME
 from citymaya.rules import CityError
 
@@ -56,6 +56,13 @@ def _removed(node, *_):
         _pending.update(_watched)
 
 
+def _opened(*_):
+    """An asset's file can have changed since the scene was saved."""
+    for city in cmds.ls(type=NAME):
+        for warning in placements.refresh(city):
+            cmds.warning(f"{city}: {warning}")
+
+
 def _redraw(city, key):
     try:
         message = "; ".join(scene.redraw(city))
@@ -83,6 +90,7 @@ def tick(*_):
 def start():
     """Watches every city node made from now on. The plug-in calls this when it loads."""
     _callbacks.append(om.MDGMessage.addNodeAddedCallback(_watch, NAME))
+    _callbacks.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterOpen, _opened))
     # By a type Maya always has: mayaUSD may not be loaded yet.
     _callbacks.append(om.MDGMessage.addNodeAddedCallback(_added, "surfaceShape"))
     _callbacks.append(om.MDGMessage.addNodeRemovedCallback(_removed, "dependNode"))

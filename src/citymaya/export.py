@@ -5,7 +5,7 @@ from pathlib import Path
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import scene
+from citymaya import placements, scene
 from citymaya.rules import CityError
 
 
@@ -39,8 +39,12 @@ def _records(city):
 
 
 def check(city):
-    """Refuses while an unlocked placement's lots are gone: the city is stopped on a lost lot."""
+    """Reads the assets' files again, refusing one the city can't use, and refuses while an unlocked
+    placement's lots are gone: the city is stopped on a lost lot."""
     cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
+    broken = placements.refresh(city)
+    if broken:
+        raise CityError("; ".join(broken))
     from cityusd import LostLot
     from cityusd.lost import check_lots
 
@@ -59,5 +63,5 @@ def export(city, folder):
     meters_per_unit = om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
     try:
         write_city(folder, scene.layout(city), scene.params(city), _records(city), meters_per_unit)
-    except (OSError, ValueError) as error:  # a missing or broken asset, an unwritable folder
+    except (OSError, ValueError) as error:  # an unwritable folder, an asset gone since
         raise CityError(str(error)) from None

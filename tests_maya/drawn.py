@@ -70,14 +70,19 @@ def png(path, rows):
     return str(path)
 
 
-def usda(path, size, meters_per_unit=1.0, up_axis="Y"):
+def usda(path, size, meters_per_unit=1.0, up_axis="Y", purpose="default", moved=None):
     """A one-cube USD asset standing on its origin: size is (width x, depth, height) in the
-    asset's own units, the height along its up axis."""
+    asset's own units, the height along its up axis. `moved` is its default prim's own translate."""
     width, depth, height = size
     if up_axis == "Z":
         translate, scale = (0, 0, height / 2), (width, depth, height)
     else:
         translate, scale = (0, height / 2, 0), (width, height, depth)
+    own = f"""
+    double3 xformOp:translate = {moved}
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+"""
+    own = own if moved else ""
     path.write_text(
         f"""#usda 1.0
 (
@@ -86,9 +91,10 @@ def usda(path, size, meters_per_unit=1.0, up_axis="Y"):
     upAxis = "{up_axis}"
 )
 def Xform "Asset"
-{{
+{{{own}
     def Cube "Body"
     {{
+        uniform token purpose = "{purpose}"
         double size = 1
         float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
         double3 xformOp:translate = {translate}
