@@ -281,7 +281,8 @@ def redraw(city):
         hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
     copied_boxes = draw.update(drawing, layout, hidden)
     shape = parse_outline(outline(city)) if stands else ()
-    return _too_small(layout) + copied_boxes + placed.street_warnings(stands, layout, shape)
+    streets = placed.street_warnings(stands, layout, shape)
+    return _too_small(layout) + copied_boxes + streets + placed.left_behind(stands)
 
 
 def layout(city):

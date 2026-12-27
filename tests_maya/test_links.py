@@ -229,11 +229,43 @@ def test_copying_again_after_undoing_a_copy_works(city, swapped, between):
     assert placements.find(city) == [swapped, copy]
 
 
-def test_a_new_city_takes_in_a_deleted_citys_assets_and_undo_lets_them_go(city, swapped):
+def _new_city():
+    curve = cmds.circle(normal=(0, 1, 0), radius=150, sections=16, constructionHistory=False)[0]
+    return curve
+
+
+def test_a_new_city_leaves_a_deleted_citys_asset_as_it_was_and_names_it(city, swapped):
+    kept = [cmds.getAttr(f"{swapped}.{name}") for name in ("lotIds", "locked")]
     stood = where(swapped)
     cmds.delete(city)
-    cmds.select(clear=True)
-    curve = cmds.circle(normal=(0, 1, 0), radius=150, sections=16, constructionHistory=False)[0]
+    new, _ = scene.create_city(_new_city())
+    live.tick()
+    name = swapped.split("|")[-1]
+    assert f"{name} belongs to no city: undo the city's delete, or delete it" in scene.redraw(new)
+    assert placements.find(new) == []
+    assert [cmds.getAttr(f"{swapped}.{name}") for name in ("lotIds", "locked")] == kept
+    assert where(swapped) == stood
+    assert_drawn(new, layout(new))  # it hides nothing of the new city's
+
+
+def test_undo_gives_a_deleted_citys_asset_back_exactly(city, swapped):
+    kept = [cmds.getAttr(f"{swapped}.{name}") for name in ("lotIds", "locked")]
+    cmds.delete(city)
+    scene.create_city(_new_city())
+    live.tick()
+    cmds.undo()  # Create city
+    cmds.undo()  # the circle
+    cmds.undo()  # the delete
+    live.tick()
+    assert placements.find(city) == [swapped]
+    assert [cmds.getAttr(f"{swapped}.{name}") for name in ("lotIds", "locked")] == kept
+
+
+def test_a_new_city_takes_in_an_asset_made_before_ids_and_undo_lets_it_go(city, swapped):
+    cmds.deleteAttr(f"{swapped}.placementId")  # as Swap made it before M20
+    stood = where(swapped)
+    cmds.delete(city)
+    curve = _new_city()
     for _ in range(3):
         new, _ = scene.create_city(curve)
         live.tick()

@@ -134,6 +134,7 @@ def _new(city, asset, size, place, lot_ids):
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")
+    placed.mark(placement)
     placed.link(city, placement)
     return placement
 

@@ -63,15 +63,50 @@ def read(city):
     return found
 
 
-def copies(stands):
-    """The placements linked to no city, as the locked free ones join makes them (spec req 18)."""
+def _unlinked(stands):
+    """Placements linked to no city: copies, and what a deleted city left behind."""
     known = {p.path for p in stands}
     return [
-        _stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]"))
+        path
         for path in cmds.ls("*.lotFrame", objectsOnly=True, long=True)
         if path not in known
         and not cmds.listConnections(f"{path}.locked", source=False, type="cityLayout")
     ]
+
+
+def _own_id(path):
+    return cmds.ls(path, uuid=True)[0]
+
+
+def _is_copy(path):
+    """A copy (Ctrl+D) keeps its original's placementId. One made before M20 has none: a copy."""
+    has_id = cmds.attributeQuery("placementId", node=path, exists=True)
+    return not has_id or cmds.getAttr(f"{path}.placementId") != _own_id(path)
+
+
+def copies(stands):
+    """The copied placements, as the locked free ones join makes them (spec req 18)."""
+    return [
+        _stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]"))
+        for path in _unlinked(stands)
+        if _is_copy(path)
+    ]
+
+
+def left_behind(stands):
+    """A warning for each placement a deleted city left: never changed, so undo gives it back."""
+    return [
+        f"{path.split('|')[-1]} belongs to no city: undo the city's delete, or delete it"
+        for path in _unlinked(stands)
+        if not _is_copy(path)
+    ]
+
+
+def mark(path):
+    """Stores a new placement's own id. A copy keeps it, joined or not, so it stays a copy: one
+    that joined is locked and free already, and a new city taking it in changes nothing of it."""
+    cmds.addAttr(path, longName="placementId", dataType="string")
+    cmds.setAttr(f"{path}.placementId", _own_id(path), type="string")
 
 
 def link(city, path):
