@@ -1,6 +1,7 @@
 # Plan: road and sidewalk meshes
 
-> Implements [the road meshes spec](spec.md). **Draft 1, approved.**
+> Implements [the road meshes spec](spec.md). **Draft 2, approved.** Draft 2 follows R1:
+> one USD stage draws all the roads in Maya.
 
 ### 1. Measured first
 Timed in `mayapy` on this PC with throwaway scripts, on simple stand-in shapes, for the piece
@@ -26,7 +27,7 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 | Roads drawn as | Frames per second | Median update | Worst update | Updates over 100 ms |
 |---|---|---|---|---|
 | No roads (today) | 18 to 22 | 31 to 32 ms | 52 to 132 ms | 1 of about 200 (three runs) |
-| A transform per piece (spec rule 14) | 4 | 83 to 85 ms | 128 to 133 ms | 14 of 56 |
+| A transform per piece (spec Draft 2) | 4 | 83 to 85 ms | 128 to 133 ms | 14 of 56 |
 | One in-memory stage | 12 to 13 | 43 to 44 ms | 65 to 66 ms | 0 of 117 |
 
 - **A transform per piece misses the limit** once the city grows: a new piece costs about 3 ms in the
@@ -59,11 +60,15 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 | Matching edges | Every road face row comes from one cross-section function | Pieces meet at the same points by construction |
 | Cross-section | Two gutters, and nine equal stripes between them, the middle one split in two | Five stripes painted make the zebra. The split gives the stop line an edge at mid-road |
 | Crown at an intersection | `a + b - a*b/crown`, where `a` and `b` are the two streets' crowns, each fading to 0 toward a side with no street | Equals each street's own curve at its edge, and never rises above `crown_height` |
-| Finding pieces in Maya | A `piece` attribute plus the kit shape it instances | M16's rule for boxes, so a copy is ignored with a warning |
-| A piece that changes shape | Same transform, its instanced shape replaced (a tee becomes a cross when the city grows) | The name stays the same (spec rule 6) |
-| When to rebuild the kit | A text key of the fitted settings, stored on the kit group | Survives save, reopen and undo |
-| Not picked in the viewport | `cityStreets` drawn as a reference (`overrideDisplayType` 2) | A Maya setting; one attribute covers every piece |
-| Showing swapped shapes | One stage shape, `cityRoadAssets`, on a stage in memory with a `PointInstancer` per swapped shape. The generated pieces of that shape are hidden | See section 1 |
+| How Maya shows roads | `cityRoads`, one stage shape under `cityStreets`, on an in-memory stage with a `PointInstancer` per shape in use | R1's timings |
+| What an instancer repeats | The generated mesh, or a reference to the artist's asset | A swap only changes this one thing |
+| Kit meshes on the stage | Written by the function `streets.usda` uses, in `cityusd/streets.py` | One place turns a `KitMesh` into USD, so Maya and the export can't differ |
+| Finding the stage | From the stage shape itself. If it has none (scene just opened), a new one is made | No state kept in Python to go stale. A city already redraws when its scene opens |
+| When to rebuild meshes | A text key of the fitted settings, stored on the stage | It goes away with the stage, so a new stage always gets its meshes |
+| Units | The stage is in meters. The shape's transform converts with `rules.asset_conversion` | As placements do |
+| Not picked | `mayaSelectability` off on the stage's root prim | A reference override doesn't stop USD picking (R1) |
+| Saving | The stage comes off its shape in `kBeforeSaveCheck` and goes back in `kAfterSave`. The next redraw also puts it back if a save failed | Otherwise Maya opens "Save USD Options" (R1) |
+| Shapes not in use | No instancer | An empty one logs a warning on every redraw (R1) |
 | Where a swap is stored | One text attribute per shape on the city, such as `road_cross` | Setting it is the undo step, and live update redraws from it |
 
 ### 3. Layout
@@ -73,22 +78,20 @@ src/citylayout/roads.py       RoadParams, check_roads, fit_roads, Piece, pieces(
 src/citylayout/road_kit.py    KitMesh, kit(params, roads): the seven meshes; part colors
 src/cityusd/streets.py        streets.usda from the kit and pieces
 src/cityusd/placements.py     the swap overrides on kit shapes
-src/citymaya/draw_roads.py    kit meshes and pieces in Maya
-src/citymaya/road_assets.py   swap, reset, and the stage that shows them
+src/citymaya/roads.py         the stage that shows the roads; swap and reset
 tests/test_roads.py, test_road_kit.py          CI
 tests_usd/test_streets.py, test_road_swap.py   CI and mayapy
 tests_maya/test_roads.py, test_road_swap.py    mayapy, on both nodes
 ```
 
-Changed: `node.py`, `scene.py`, `draw.py`, `export.py`, `ui.py`, `rules.py`, `cityusd/city.py`,
-`tools/regenerate.py`, `cpp/node/plugin.cpp` (attributes only), and `pyproject.toml` (the two new
-Maya-only files). Deleted once unused: `ground_faces()`, `draw._ground`, `draw.streets` and their
-tests.
+Changed: `node.py`, `scene.py`, `draw.py`, `live.py` (the two save callbacks), `export.py`, `ui.py`,
+`rules.py`, `cityusd/city.py`, `tools/regenerate.py`, `cpp/node/plugin.cpp` (attributes only), and
+`pyproject.toml` (the new Maya-only file). Deleted once unused: `ground_faces()`, `draw._ground`,
+`draw.streets` and their tests.
 
 Reused: `draw._undo_off`, `_linked`, `_mesh` and `_show`; `read_asset` from `cityusd/assets.py`
 (M17: an asset's size, units and up axis); `cityusd.placements._asset_path`; `stage.city_layer`; the
-bench city in
-`bench/bench_generate.py`; `tools/maya_driver/`.
+bench city in `bench/bench_generate.py`; `tools/maya_driver/`.
 
 ### 4. Tasks, in build order
 On branch `road-meshes`, in its own worktree, cut from `main` once `maya-tool` (M16 to M18) and
@@ -126,7 +129,7 @@ side; painting changes parts, not the surface; at least a fifth of a short block
 
 **R6. streets.usda.** The kit as `class` prims, pieces as instanceable references, colors,
 `GeomSubset`s and the settings as custom data (rules 19 to 22). `write_city` and `write_layout` take
-`RoadParams`. USD spec rule 7 is updated.
+`RoadParams`. The mesh writer is its own function, since R8 uses it too. USD spec rule 7 is updated.
 *Tests:* composed pieces match `pieces()` and `kit()`; subsets cover every face once; no composition
 errors; two writes give the same bytes; a road setting leaves `layout.usda` and `placements.usda`
 byte-identical.
@@ -137,13 +140,17 @@ and the regenerate (rule 18).
 changes no lot or box; a negative one keeps the last good city and warns; the regenerate writes the
 same `streets.usda` as the export.
 
-**R8. Pieces in Maya.** The kit group and pieces replace the flat ground, live (rules 14 to 17). The
-old ground code goes, and Maya spec req 1 is updated.
-*Tests (mayapy, both nodes):* Maya's pieces match `pieces()` after create, a curve edit and a
-setting change; a tee that becomes a cross keeps its transform; the kit is rebuilt only when its
-settings change; redraws add no undo steps; a deleted kit mesh or group is refused; a copied piece is
-ignored with a warning; save and reopen. *GUI:* a drag, a screenshot, and a selection box over the
-city that picks only boxes.
+**R8. Roads in Maya.** The stage replaces the flat ground, live (rules 14 to 17). The old ground code
+goes, and Maya spec reqs 1 and 4 are updated.
+*Tests (mayapy, both nodes):* the stage's shapes, positions and turns match `kit()` and `pieces()`
+after create, a curve edit and a setting change, in a meter and a cm scene; meshes are rebuilt only
+when their settings change; an update adds no undo step and leaves the scene unmodified; undo and
+redo of Create city; a deleted stage shape is refused, and its undo brings the roads back; a save
+leaves the file free of road geometry and the roads in place, also when the save fails; reopening
+draws them.
+*GUI:* a drag with a real mouse, which R1 couldn't do; a save with no dialog; a click and a selection
+box that pick no road; a screenshot. The real mouse needs your OK for screen control when we get
+there.
 
 **R9. Swaps in USD.** `write_city` takes `{shape: asset}` and writes the overrides to
 `placements.usda` (rules 25, 30).
@@ -152,8 +159,8 @@ true size; `streets.usda` is byte-identical with and without a swap; a regenerat
 `placements.usda` byte-identical, and the swap returns after its shape was out of use;
 `read_placements` still returns only placements.
 
-**R10. Swaps in Maya.** The seven attributes on both nodes, swap and reset, the shared stage, and the
-size warning (rules 23, 24, 26 to 29).
+**R10. Swaps in Maya.** The seven attributes on both nodes, swap and reset, and the size warning
+(rules 23, 24, 26 to 29). A swap points that shape's instancer at the asset.
 *Tests (mayapy, both nodes):* the assets stand where the pieces do, at true size; reset and one undo
 bring the generated shape back; the warning fires just over 1% and not just under, and again after a
 setting change; an unreadable file is refused and changes nothing; save and reopen shows the swaps.
@@ -164,9 +171,11 @@ includes swaps.
 *GUI:* both buttons pressed through the Maya driver, with a screenshot.
 
 **R12. Speed and finish.** `bench_maya.py` also times a road setting change, a drag that adds a row,
-and a city with every shape swapped. `bench_usd.py` includes the roads.
-*Done when:* each `bench_maya.py` median is under 100 ms on both nodes, the export is under 2 s, and
-every acceptance criterion in the spec has a named test.
+and a city with every shape swapped. `bench_usd.py` includes the roads. A new `bench/bench_window.py`,
+run through the Maya driver, repeats R1's test: the outline grows by half over 5 s. `CLAUDE.md` lists
+it with the other speed checks.
+*Done when:* each `bench_maya.py` median is under 100 ms on both nodes, so is `bench_window.py`'s, the
+export is under 2 s, and every acceptance criterion in the spec has a named test.
 
 ### 5. What can run side by side
 R9 needs only R6, so it can run beside R7 and R8, in its own worktree. Everything else goes in order.
@@ -177,13 +186,10 @@ green, and a real drag has been seen updating the roads. Then `road-meshes` is m
 describes.
 
 ### 7. Risks
-- **Adding pieces during a drag** is the tightest number. If R1 misses the limit, the likely answer
-  is showing the generated pieces through one stage too, which changes spec rule 14.
 - **The in-memory stage isn't saved with the scene.** It's rebuilt from the city's attributes when
-  the scene opens. R10 tests that.
-- **Replacing a piece's shape outside undo** could confuse Maya's undo queue. R8 tests undo right
-  after such a change.
-- **`maya-tool` is still moving.** M16 and M17 aren't finished, so function names in section 3 may
-  change. I'll check them again before R1.
+  the scene opens. R8 tests that.
+- **Autosave and Export All** may take another path than Save. R8 checks both for the dialog.
+- **`mayaSelectability` and the save callbacks** rely on how mayaUSD 0.38 behaves. The R8 tests would
+  catch a change in a later version.
 - **The C++ node must be rebuilt** for R7 and R10, or Maya loads one without the new attributes. The
   attribute-list test catches it.
