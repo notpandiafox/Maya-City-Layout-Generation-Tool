@@ -222,9 +222,10 @@ transform.
 the same boxes in Maya after reopen as in the export; a default-prim transform warns.
 
 **M18. Street warning past a flush edge.** `rules.leaves` also counts any footprint corner
-strictly outside the polygon.
-*Tests (CI):* `[-10,30]×[0,20]` in the block `[0,20]²` warns; flush on all sides doesn't; just
-inside doesn't.
+strictly outside the polygon. The footprint is first drawn in by a millionth, since on a turned grid
+rounding puts a flush corner a hair outside.
+*Tests (CI):* `[-10,30]×[0,20]` in the block `[0,20]²` warns; flush on all sides doesn't, at any
+grid turn; just inside doesn't.
 
 ### 5. Done when
 Every acceptance criterion in the spec has a passing test, the four feedback-loop commands, the
