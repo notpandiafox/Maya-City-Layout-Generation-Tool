@@ -125,6 +125,19 @@ def test_a_reload_reads_a_republished_file_and_its_layers(tmp_path):
     assert held.GetPrimAtPath("/Asset/Body")
 
 
+def test_a_reload_survives_a_file_that_dropped_its_layers(tmp_path):
+    parts = [_asset(tmp_path, _cube("Body", 1), name=f"part{i}.usda") for i in range(20)]
+    links = "".join(
+        PART.replace("Part", f"P{i}").replace("part", p.stem) for i, p in enumerate(parts)
+    )
+    asset = _asset(tmp_path, links)
+    held = Usd.Stage.Open(str(asset))
+    _republish(asset, _cube("Body", 7))  # the reload frees the parts, in any order
+    assert open_asset(asset, reload=True)
+    assert read_asset(asset).extent[1] == 7
+    assert held
+
+
 def test_a_reload_keeps_unsaved_edits(tmp_path):
     part = _asset(tmp_path, _cube("Body", 1), name="part.usda")
     asset = _asset(tmp_path, PART)

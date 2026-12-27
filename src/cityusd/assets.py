@@ -28,7 +28,9 @@ def open_asset(asset, load=Usd.Stage.LoadAll, reload=False):
         stage = Usd.Stage.Open(str(asset), load)
         if reload:
             for layer in stage.GetUsedLayers():
-                if not layer.dirty:  # a reload would drop someone's unsaved edits
+                # One can be gone, as a file read again may use it no more; a reload would drop
+                # someone's unsaved edits.
+                if layer and not layer.dirty:
                     layer.Reload()
     except Tf.ErrorException:  # not an OSError or ValueError: callers would show a traceback
         raise ValueError(f"USD can't read the asset {asset}") from None
