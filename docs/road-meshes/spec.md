@@ -2,8 +2,9 @@
 
 > Derived from [docs/intent.md](../intent.md), [the generator spec](../layout-generator/spec.md),
 > [the Maya tool spec](../maya-tool/spec.md) and [the USD export spec](../usd-export/spec.md).
-> Replaces the flat street ground in Maya and in `streets.usda`. **Draft 2, approved.** Draft 2
-> lets the artist swap a road shape for their own asset (rules 23 to 30).
+> Replaces the flat street ground in Maya and in `streets.usda`. **Draft 3, approved.** Draft 2
+> lets the artist swap a road shape for their own asset (rules 23 to 30). Draft 3 draws every road
+> piece through one USD stage in Maya, after R1's timings (rules 14 to 17).
 
 ### Overview
 The streets become real geometry: curved roads with gutters, raised sidewalks with rounded
@@ -69,15 +70,18 @@ shapes are a starting point: the artist can swap any of them for their own USD a
     part has a fixed flat color.
 
 ### In Maya
-14. The pieces replace the flat ground under `cityStreets`. Each is its own transform, named as in
-    rule 6, instancing a hidden kit mesh, the way boxes instance one cube. Colors are stored on
-    the mesh. A swapped shape's pieces show the artist's asset instead.
-15. They update live with the boxes: dragging a center or curve, or changing any setting. A kit
-    mesh is rebuilt only when a setting that shapes it changes.
-16. Pieces are output, like boxes: never deleted, only hidden and shown, with no undo steps of
-    their own. They can't be picked in the viewport, so dragging a selection over the city picks
-    only boxes and assets.
-17. A deleted piece group or kit mesh is refused as the street ground is today (Maya spec req 4).
+14. The roads replace the flat ground under `cityStreets`. All of them are drawn by one mayaUSD
+    stage shape, `cityRoads`, on a stage that lives in memory: each shape in use is stored once and
+    repeated at every place it's needed. A swapped shape shows the artist's asset instead. Maya has
+    no separate node per piece; the names in rule 6 are used in the USD export.
+15. The roads update live with the boxes: dragging a center or curve, or changing any setting. A
+    shape's mesh is rebuilt only when a setting that shapes it changes.
+16. The roads are output, like boxes: an update adds no undo step and doesn't mark the scene as
+    changed. They can't be picked in the viewport, so a click or a selection box picks only boxes
+    and assets.
+17. The stage is never saved. Saving the scene asks nothing about USD edits and leaves no road
+    geometry in the file; opening it draws the roads again from the city's settings. A deleted
+    `cityStreets` or `cityRoads` is refused as the street ground is today (Maya spec req 4).
 18. Both the Python and C++ nodes get the five settings. The meshes are built in Python from the
     layout either node gives.
 
@@ -118,8 +122,9 @@ shapes are a starting point: the artist can swap any of them for their own USD a
 - The kit and piece positions come from pure Python with no `maya` or `pxr` import, tested in CI.
 - **Deterministic:** the same scene gives a byte-identical `streets.usda`.
 - **Speed:** one live update of a 500-lot city, roads included, stays under 100 ms, and its USD
-  export under 2 s. Measured on this PC before roads: 37.6 ms for 530 lots, headless, Python node.
-  That city needs 142 blocks, 171 intersections and 312 streets.
+  export under 2 s. This is measured in the Maya window too, while the outline grows, because
+  adding pieces costs far more there than headless. The 530-lot benchmark city needs 142 blocks,
+  171 intersections and 312 streets.
 
 ### Acceptance criteria
 - Every block has four streets and four intersections, and no piece appears twice.
@@ -135,8 +140,12 @@ shapes are a starting point: the artist can swap any of them for their own USD a
   `placements.usda` byte-identical.
 - In Maya, on both nodes, changing a setting or dragging the curve updates the pieces with no
   other action, and they match the pure function's. Save and reopen keeps them.
-- `city.usda` opens with no composition errors, and its pieces match Maya's.
+- A click and a selection box over the city pick no road.
+- Saving opens no dialog, adds no road geometry to the scene file, and the roads are still there
+  after it, even when the save fails.
+- `city.usda` opens with no composition errors, and its pieces match those on Maya's stage.
 - Both speed targets are met.
+- Growing the outline by half over 5 s in the Maya window keeps the median update under 100 ms.
 - Swapping a shape changes every piece of it and no other piece. Reset brings the generated one
   back, and one undo reverses either.
 - A swapped asset sits at each piece's position and turn, unscaled. A cm, Z-up asset has its
@@ -156,8 +165,9 @@ shapes are a starting point: the artist can swap any of them for their own USD a
 | Sidewalk corners | Rounded (your choice) |
 | Raise the sidewalk or sink the road | Sink the road, so nothing standing on a block moves |
 | Where the sidewalk is | Inside the block. Taken from the street, it would leave a 6-unit street too narrow |
-| Separate meshes or shared shapes | Shared shapes: a redraw mostly moves pieces instead of rebuilding them |
-| Picking pieces in the viewport | Off. They stay selectable in the Outliner |
+| Separate meshes or shared shapes | Shared shapes, all in one stage: a redraw only rewrites where the pieces go |
+| One Maya object per piece, or one stage | One stage (your choice). R1: 12 to 13 frames per second against 4 while the city grows |
+| Picking pieces in the viewport | Off, for clicks and selection boxes |
 | Who makes the roads | The tool, and the artist can replace any shape (your choice) |
 | Swap one piece or every matching piece | Every matching piece. One piece can still be overridden in USD |
 | Which layer holds a swap | `placements.usda`: it's the artist's choice, and that file has one owner |
@@ -172,18 +182,14 @@ generated pieces to meet an artist's asset.
 ### Flagged concerns
 - **An artist's own ground plane at y = 0 would cover the roads.** It has to sit below
   `-curb_height`.
-- **Redraw cost.** The city goes from about 300 drawn boxes to about 900 nodes. Moving them should
-  be cheap (500 transforms took 2 ms), but adding many during a drag is unmeasured. The plan
-  measures it first. If it misses the target, we come back to this spec.
-- **The Maya tool's M16 to M18 come first.** M16 changes how drawn nodes are found, which this
-  phase extends, so building starts once `maya-tool` is merged.
+- **A scene opened without the city's plug-in shows no roads**, since they aren't in the file. The
+  exported USD always has them.
+- **Every city now needs mayaUSD**, not only one with assets. It ships with Maya 2027.
+- **Very fast drags can still pass 100 ms**, because adding boxes does so without any roads.
 - **Bending streets would outgrow the kit**, since pieces would stop being identical. The rules on
   heights, parts and names would still hold.
 - **Two approved specs go out of date:** USD spec rule 7 and Maya spec req 1 describe the flat
   ground. The tasks that replace it update them.
-- **Showing one asset many times in Maya is unproven.** Assets appear through a mayaUSD stage
-  shape, and one shape may need up to about 300 copies. The plan tries it first. If it's too slow
-  or doesn't draw, we come back to this spec.
 - **Swapping one shape can show seams** where its curb or road height differs from the generated
   neighbours. Swapping the whole set avoids it.
 - **The USD side is tested** in a small sample on Maya's USD: the override reached every matching
