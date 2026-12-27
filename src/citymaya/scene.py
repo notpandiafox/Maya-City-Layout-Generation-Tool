@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout import LayoutError, PaintedMap, Params, generate
+from citylayout import Box, Layout, LayoutError, Lot, PaintedMap, Params, generate
 from citylayout.footprint import covered, footprint
 from citylayout.geometry import area_centroid, parse_outline, point_in_polygon
 from citylayout.model import check_params
@@ -135,14 +135,68 @@ def _map(city, values):
     return PaintedMap(origin, cmds.getAttr(f"{city}.map_cell"), rows)
 
 
-def _generate(city, angle, map_values):
+def _cpp(city):
+    """True when the city is the C++ node, whose outputs hold its layout."""
+    return cmds.attributeQuery("ok", node=city, exists=True)
+
+
+def _pairs(values):
+    return tuple(zip(values[0::2], values[1::2], strict=True))
+
+
+def _computed(city):
+    """The layout the C++ node computed. Reading `ok` runs its compute, which reads every input
+    and so cleans them: live update's cue, as outline() is for the Python node."""
+    if not cmds.getAttr(f"{city}.ok"):
+        raise CityError(cmds.getAttr(f"{city}.error_message"))
+
+    def get(name):
+        return cmds.getAttr(f"{city}.{name}") or []  # an empty array reads as None
+
+    angle = cmds.getAttr(f"{city}.angle")
+    corners, blocks = _pairs(get("lot_corners")), _pairs(get("blocks"))
+    lots = zip(get("lot_ids"), get("lot_influence"), strict=True)
+    boxes = zip(
+        get("box_lot_ids"),
+        _pairs(get("box_centers")),
+        get("box_widths"),
+        get("box_depths"),
+        get("box_heights"),
+        strict=True,
+    )
+    return Layout(
+        angle,
+        tuple(blocks[i : i + 4] for i in range(0, len(blocks), 4)),
+        tuple(Lot(lot_id, corners[4 * k : 4 * k + 4], f) for k, (lot_id, f) in enumerate(lots)),
+        tuple(Box(lot_id, c, w, d, angle, h) for lot_id, c, w, d, h in boxes),
+    )
+
+
+def _layout(city, map_values):
+    """The layout for this map at the city's stored grid angle: the C++ node's outputs, or
+    generate(). The stored map stays as it was: only redraw changes it, after its checks."""
+    if _cpp(city):
+        stored = cmds.getAttr(f"{city}.map_values") or []
+        _store_map(city, map_values)  # the C++ node reads the map from itself
+        try:
+            return _computed(city)
+        finally:
+            _store_map(city, stored)
+    return _generate(city, map_values, cmds.getAttr(f"{city}.grid_angle"))
+
+
+def _generate(city, map_values, angle):
     with _refused():
         painted = _map(city, map_values)
         return generate(outline(city), centers(city), params(city), painted, angle)
 
 
-def _layout(city, angle):
-    return _generate(city, angle, _map_values(city))
+def _fit_angle(city):
+    """The grid angle generate() picks for the outline now."""
+    if _cpp(city):
+        layout(city)  # refuses bad input as generate() does
+        return cmds.getAttr(f"{city}.fit_angle")
+    return _generate(city, _map_values(city), None).angle
 
 
 def _connect_center(city, position):
@@ -217,7 +271,7 @@ def redraw(city):
     checked before anything is written.
     """
     map_values = _map_values(city)
-    layout = _generate(city, cmds.getAttr(f"{city}.grid_angle"), map_values)
+    layout = _layout(city, map_values)
     stands = placed(city)
     lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))
     if lost:
@@ -247,7 +301,7 @@ def redraw(city):
 
 def layout(city):
     """The layout the city shows: generate() on its inputs, at its stored grid angle."""
-    return _layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    return _layout(city, _map_values(city))
 
 
 def _ids(layout):
@@ -358,9 +412,9 @@ def refit_grid(city):
 
     Undo puts grid_angle back; live update then redraws the boxes at it.
     """
-    layout = _layout(city, None)
+    angle = _fit_angle(city)
     with _one_undo_step("Refit grid"):
-        cmds.setAttr(f"{city}.grid_angle", layout.angle)
+        cmds.setAttr(f"{city}.grid_angle", angle)
     return redraw(city)  # moves unlocked placements too, or stops on a lost lot
 
 

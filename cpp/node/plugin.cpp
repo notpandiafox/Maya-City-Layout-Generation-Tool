@@ -10,6 +10,7 @@
 #include <maya/MFnCompoundAttribute.h>
 #include <maya/MFnDoubleArrayData.h>
 #include <maya/MFnGeometryData.h>
+#include <maya/MFnMatrixAttribute.h>
 #include <maya/MFnMessageAttribute.h>
 #include <maya/MFnNumericAttribute.h>
 #include <maya/MFnNurbsCurve.h>
@@ -17,7 +18,10 @@
 #include <maya/MFnStringArrayData.h>
 #include <maya/MFnTypedAttribute.h>
 #include <maya/MFnUnitAttribute.h>
+#include <maya/MGlobal.h>
 #include <maya/MMatrix.h>
+#include <maya/MNodeClass.h>
+#include <maya/MPlug.h>
 #include <maya/MPoint.h>
 #include <maya/MPxNode.h>
 #include <maya/MStringArray.h>
@@ -127,6 +131,10 @@ MStatus CityLayoutNode::initialize() {
     MObject placements = numeric.create("placements", "placements", MFnNumericData::kBoolean, 0);
     numeric.setArray(true);
     addAttribute(placements);
+    MFnMatrixAttribute matrix;
+    MObject matrices = matrix.create("placement_matrices", "placement_matrices");
+    matrix.setArray(true);
+    addAttribute(matrices);
 
     auto output = [](MObject attribute, MFnAttribute&& fn) {
         fn.setStorable(false);
@@ -231,12 +239,20 @@ MStatus CityLayoutNode::compute(const MPlug& plug, MDataBlock& block) {
         return MS::kUnknownParameter;
     }
     try {
+        // A deleted curve or center leaves its last value here, so connections are what count.
         // Python reads the curve before generate() checks anything: its refusal comes first.
+        if (!MPlug(thisMObject(), outline).isDestination()) {
+            throw LayoutError("the city's curve was deleted: undo the delete");
+        }
         std::vector<Point> points = sample(block.inputValue(outline));
         std::vector<Point> spots;
+        MPlug linked(thisMObject(), centers);
         MArrayDataHandle elements = block.inputArrayValue(centers);
         for (unsigned i = 0; i < elements.elementCount(); ++i) {
             elements.jumpToArrayElement(i);
+            if (!linked.elementByLogicalIndex(elements.elementIndex()).isDestination()) {
+                continue;
+            }
             MDataHandle element = elements.inputValue();
             spots.push_back({MDistance::internalToUI(element.child(center[0]).asDouble()),
                              MDistance::internalToUI(element.child(center[2]).asDouble())});
@@ -324,6 +340,13 @@ MStatus CityLayoutNode::compute(const MPlug& plug, MDataBlock& block) {
 }  // namespace
 
 PLUGIN_EXPORT MStatus initializePlugin(MObject plugin) {
+    // A scene can load this plug-in by name while the Python node has the type. Maya would then
+    // keep it loaded with no node, and refuse to unload it, so it refuses to load instead.
+    if (MNodeClass(CityLayoutNode::id).typeName().length() > 0) {
+        MGlobal::displayWarning("cityLayout.mll: the cityLayout node is already loaded (the Python "
+                                "node, from cityLayoutPlugin.py), so the C++ node isn't");
+        return MS::kFailure;
+    }
     return MFnPlugin(plugin, "city-tool", "0.1", "Any")
         .registerNode("cityLayout", CityLayoutNode::id, CityLayoutNode::creator,
                       CityLayoutNode::initialize);

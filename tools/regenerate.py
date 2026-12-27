@@ -32,7 +32,7 @@ def regenerate(scene_path, folder):
         raise CityError(f"no city in {scene_path}")
     city = cities[0]
     # The scene's own generate call, so the regenerate gets every input Maya does.
-    layout = scene._layout(city, cmds.getAttr(f"{city}.grid_angle"))
+    layout = scene.layout(city)
     meters_per_unit = om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
     placements = read_placements(folder)
     write_layout(folder, layout, scene.params(city), placements, meters_per_unit)
