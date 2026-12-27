@@ -6,6 +6,7 @@ import pytest
 from helpers import assert_faces_point_up
 
 from citylayout import Box
+from citylayout.footprint import box_corners, footprint
 from citymaya.rules import (
     CityError,
     asset_conversion,
@@ -171,6 +172,9 @@ def _rect(x0, x1, z0, z1):
         (_rect(-1.0, 11.0, -1.0, 11.0), True),  # all around it
         (_rect(4.0, 10.0, 2.0, 8.0), False),  # flush with its edge
         (_rect(-1.0, 11.0, 4.0, 6.0), True),  # through it, both ends out
+        (_rect(-5.0, 15.0, 0.0, 10.0), True),  # flush on two sides, both ends out
+        (_rect(-5.0, 10.0, 0.0, 10.0), True),  # flush on three sides, one end out
+        (_rect(0.0, 10.0, 0.0, 10.0), False),  # flush on all sides
     ],
 )
 def test_a_footprint_leaves_a_polygon_just_over_its_edge(corners, out):
@@ -179,6 +183,20 @@ def test_a_footprint_leaves_a_polygon_just_over_its_edge(corners, out):
 
 def test_a_footprint_leaves_a_polygon_lying_wholly_inside_it():
     assert leaves(_rect(-1.0, 11.0, -1.0, 11.0), [(4, 4), (6, 4), (5, 6)]) is True
+
+
+def test_a_footprint_leaves_between_polygon_corners_its_sides_touch():
+    corners = [(0, 0), (10, 0), (10, 4), (10, 6), (10, 10), (0, 10), (0, 6), (0, 4)]
+    assert leaves(_rect(-1.0, 11.0, 4.0, 6.0), corners) is True
+
+
+@pytest.mark.parametrize("over", [0.0, 0.001])
+def test_a_turned_footprint_flush_with_a_turned_block_is_inside_it(over):
+    """Its corners land on the block's only to within rounding."""
+    for degrees in range(0, 90):
+        extent = (-10.0, 10.0 + over, -10.0, 10.0, 5.0)
+        block = box_corners(Box("lot", (4321.1, -987.3), 20.0, 20.0, float(degrees), 5.0))
+        assert leaves(footprint(extent, (4321.1, -987.3), -degrees), block) is (over > 0), degrees
 
 
 def test_a_footprint_leaves_a_polygon_a_thin_slit_cuts_through():

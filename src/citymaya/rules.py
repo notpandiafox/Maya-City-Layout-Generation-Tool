@@ -208,9 +208,11 @@ def leaves(corners, polygon):
     """Whether a convex footprint reaches outside `polygon` (spec req 15). Flush with its edge is
     inside.
 
-    With no polygon edge crossing the footprint's and no polygon corner inside it, the polygon's
-    edges all lie clear of the footprint, so its center alone says inside or out.
+    The footprint is drawn in by a millionth first, so rounding can't push a flush corner out. A
+    polygon can also cut in between the footprint's corners, so its edges are checked too.
     """
+    x, z = sum(x for x, _ in corners) / 4, sum(z for _, z in corners) / 4
+    corners = [(a + (x - a) * 1e-6, b + (z - b) * 1e-6) for a, b in corners]
     xs, zs = [x for x, _ in corners], [z for _, z in corners]
     sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
     for p, q in zip(polygon, list(polygon[1:]) + [polygon[0]], strict=True):
@@ -220,4 +222,4 @@ def leaves(corners, polygon):
             continue
         if _strictly_inside(p, corners) or any(_crosses(a, b, p, q) for a, b in sides):
             return True
-    return not point_in_polygon((sum(xs) / 4, sum(zs) / 4), polygon)
+    return not all(point_in_polygon(c, polygon) for c in corners)
