@@ -2,7 +2,7 @@
 
 > Derived from [docs/intent.md](../intent.md). Covers the Maya side: reading the scene,
 > drawing the city, live update, painting, and placing USD assets. USD export (including the
-> `mayapy` run) and the C++ node each get their own spec. **Draft 3.** Draft 3 adds the second council's fixes (reqs 4, 7, 13, 17, 18, 21, 22).
+> `mayapy` run) and the C++ node each get their own spec. **Draft 3, approved.** Draft 3 adds the second council's fixes (reqs 4, 7, 13, 17, 18, 21, 22).
 > Draft 2 added the first council's fixes (reqs 4, 12, 13, 15, 18, 19).
 
 ### Definitions

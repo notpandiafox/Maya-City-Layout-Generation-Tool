@@ -1,6 +1,6 @@
 # Plan: Maya tool
 
-> Implements [the Maya tool spec](spec.md). **Draft 5.** Draft 5 adds M19 to M32, fixes from the
+> Implements [the Maya tool spec](spec.md). **Draft 5, approved.** Draft 5 adds M19 to M32, fixes from the
 > second council review of M0 to M18 (spec Draft 3). Draft 4 added M13 to M18, fixes from
 > the council review of M0 to M12 (spec Draft 2). Draft 3 added M11 and M12, fixes from
 > the review of the finished tool. Draft 2 added M0 (a fixed grid angle), a real center on
