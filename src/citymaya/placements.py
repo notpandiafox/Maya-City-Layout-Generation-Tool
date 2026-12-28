@@ -226,10 +226,14 @@ def place(city, asset):
 
 
 def _owners(nodes, action):
-    """The city's placements among `nodes` or holding them, sorted. Refuses none."""
+    """The city's placements among `nodes`, or the innermost one holding each, sorted. Never one
+    around another: an artist can parent a placement under another. Refuses none."""
     ours = [path for city in cmds.ls(type="cityLayout") for path in find(city)]
-    paths = cmds.ls(nodes, long=True)
-    found = {p for p in ours if any(f"{path}|".startswith(f"{p}|") for path in paths)}
+    found = set()
+    for path in cmds.ls(nodes, long=True):
+        holding = [p for p in ours if f"{path}|".startswith(f"{p}|")]
+        if holding:
+            found.add(max(holding, key=len))
     if not found:
         raise CityError(f"select one or more placements to {action}")
     return sorted(found)
@@ -274,7 +278,7 @@ def _lots_place(path):
 
 def _change_parent(path, place):
     """Moves a placement into a new lot frame at `place`, or with None into the placements'
-    group, without moving it in the world. Returns its new path."""
+    group, without moving it in the world."""
     old, city = placed.lot_frame_of(path), _city_of(path)
     if place:
         parent = _frame(city, path.split("|")[-1], place)
@@ -285,7 +289,6 @@ def _change_parent(path, place):
     if place:
         cmds.connectAttr(f"{parent}.message", f"{path}.lotFrame", force=True)
     _drop_frame(old)
-    return path
 
 
 def toggle_lock(nodes):
@@ -300,8 +303,15 @@ def toggle_lock(nodes):
         if cmds.getAttr(f"{path}.lotIds"):
             _check_can_change_parent(path)
             places[path] = None if locked else _lots_place(path)
+    ids = {path: cmds.ls(path, uuid=True)[0] for path in found}
+
+    def now(path):  # moving one placement moves the paths of any placed under it
+        return cmds.ls(ids[path], long=True)[0]
+
     with undo.one_step("Lock"):
         for path in changing:
             cmds.setAttr(f"{path}.locked", locked)
-        cmds.select([_change_parent(p, places[p]) if p in places else p for p in found])
+        for path in places:
+            _change_parent(now(path), places[path])
+        cmds.select([now(path) for path in found])
     return locked

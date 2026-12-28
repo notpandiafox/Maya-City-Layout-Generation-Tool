@@ -401,3 +401,37 @@ def test_a_copy_in_a_namespace_joins(city, swapped):
     copy = cmds.ls(cmds.rename(copy, "other:towerCopy"), long=True)[0]
     live.tick()
     assert placements.find(city) == [swapped, copy]
+
+
+@pytest.fixture
+def nested(city, swapped, tower):
+    """A free placement the artist parented under an unlocked one."""
+    inner = placements.place(city, tower)
+    inner = cmds.ls(cmds.parent(inner, swapped), long=True)[0]
+    live.tick()
+    return inner
+
+
+def test_remove_on_a_placement_inside_another_deletes_only_it(city, swapped, nested):
+    placements.remove([nested])
+    assert placements.find(city) == [swapped]
+
+
+def test_lock_on_a_placement_inside_another_changes_only_it(city, swapped, nested):
+    assert placements.toggle_lock([nested]) is False  # it was locked: free placements are
+    assert cmds.getAttr(f"{nested}.locked") is False
+    assert cmds.getAttr(f"{swapped}.locked") is False
+    assert placements.find(city) == [swapped, nested]
+
+
+def test_lock_on_both_follows_the_inner_one_as_the_outer_one_moves(city, swapped, nested):
+    assert placements.toggle_lock([swapped, nested]) is True
+    for path in placements.find(city):
+        assert cmds.getAttr(f"{path}.locked") is True
+    assert sorted(p.split("|")[-1] for p in cmds.ls(selection=True)) == ["tower", "tower1"]
+
+
+def test_selecting_inside_a_placements_own_nodes_acts_on_it(city, swapped):
+    (units,) = cmds.listRelatives(swapped, children=True, type="transform", fullPath=True)
+    placements.remove([units])
+    assert placements.find(city) == []
