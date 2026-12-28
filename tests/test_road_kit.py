@@ -232,7 +232,7 @@ def test_intersections_stay_between_the_gutter_and_the_crown(params, roads):
         assert max(y for _, y, _ in shapes[shape].points) == pytest.approx(top)
         for part, face in _faces(shapes[shape]):
             heights = [y for _, y, _ in face]
-            assert part in ("road", "gutter")
+            assert part in ("road", "gutter", "line")
             assert low <= min(heights) and max(heights) <= top + 1e-12
             if part == "gutter":
                 assert heights == [low] * len(heights)
@@ -308,6 +308,79 @@ def test_a_rounded_corner_is_filled_only_where_there_is_a_block(radius):
         assert len({tuple(p[k] > 0 for k in (0, 2)) for f in beyond for p in f}) == (
             count if radius else 0
         )
+
+
+# The streets each shape meets at turn 0, as directions (x, z) from its middle.
+STREETS = {
+    "corner": [(1, 0), (0, 1)],
+    "tee": [(1, 0), (0, 1), (-1, 0)],
+    **dict.fromkeys(("diagonal", "inner_corner", "cross"), [(1, 0), (0, 1), (-1, 0), (0, -1)]),
+}
+
+
+def _painted(mesh, street, params):
+    """The painted rectangles on one street, sorted: (from, to) going outward from the middle of
+    the crossing, then (from, to) across, with a driver's right positive when they arrive."""
+    out_x, out_z = street
+    # A driver arrives heading (-out_x, -out_z). Right is heading x up, in Maya's and USD's
+    # right-handed, y-up space: (-hz, hx) in (x, z).
+    right_x, right_z = out_z, -out_x
+    spans = []
+    for part, face in _faces(mesh):
+        along = [x * out_x + z * out_z for x, _, z in face]
+        across = [x * right_x + z * right_z for x, _, z in face]
+        if part == "line" and min(along) >= params.street_width / 2:
+            spans.append((min(along), max(along), min(across), max(across)))
+    joined = []
+    for span in sorted(spans):  # the middle stripe and the stop line are several faces
+        if joined and joined[-1][:2] == span[:2] and joined[-1][3] == span[2]:
+            joined[-1] = (*joined[-1][:3], span[3])
+        else:
+            joined.append(span)
+    return joined
+
+
+def test_the_lines_by_hand():
+    # The road is 5.4 wide between its gutters: nine stripes of 0.6, every other one painted.
+    zebra = [(4.5, 6.5, a, a + 0.6) for a in (-2.7, -1.5, -0.3, 0.9, 2.1)]
+    stop = (7.0, 7.3, 0.0, 2.7)  # from the road's middle to the right-hand gutter
+    shapes = kit(P, R)
+    for shape in CROSSINGS:
+        for street in STREETS[shape]:
+            found = _painted(shapes[shape], street, P)
+            assert len(found) == 6
+            for rectangle, expected in zip(found, [*zebra, stop], strict=True):
+                assert rectangle == pytest.approx(expected)
+
+
+@each_case
+def test_each_street_has_one_crosswalk_and_one_stop_line(params, roads):
+    shapes = kit(params, roads)
+    assert "line" not in shapes["block"].parts + shapes["street"].parts
+    for shape in CROSSINGS:
+        mesh = shapes[shape]
+        end = max(x for x, _, _ in mesh.points)
+        for street in STREETS[shape]:
+            *zebra, stop = _painted(mesh, street, params)
+            assert len(zebra) == 5 and len({bar[:2] for bar in zebra}) == 1
+            start, stopped = zebra[0][:2]
+            assert params.street_width / 2 <= start < stopped < stop[0] < stop[1] == end
+            assert -zebra[0][2] == zebra[-1][3] == stop[3] and stop[2] == 0
+            # On a short block they shrink together.
+            assert (stopped - start) / (stop[1] - stop[0]) == pytest.approx(20 / 3)
+        # Eleven faces a street: six for the zebra, five for the stop line, and none elsewhere.
+        assert mesh.parts.count("line") == 11 * len(STREETS[shape])
+
+
+@each_case
+def test_the_paint_follows_the_road(params, roads):
+    shapes = kit(params, roads)
+    road = {abs(z): y for _, y, z in shapes["street"].points}
+    for shape in CROSSINGS:
+        assert "line" in shapes[shape].parts
+        for part, face in _faces(shapes[shape]):
+            if part == "line":
+                assert all(y == road[min(abs(x), abs(z))] for x, y, z in face)
 
 
 def test_too_big_settings_give_the_cut_ones_and_bad_ones_are_refused():

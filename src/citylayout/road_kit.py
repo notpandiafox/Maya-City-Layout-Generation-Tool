@@ -15,6 +15,10 @@ COLORS = {
 }
 STRIPES = 9  # across the road between the gutters, the middle one split in two
 _GUTTERS = (0, STRIPES + 2)  # the first and last strips of the cross-section
+# The painted strips of the cross-section, for each stretch between two _rows() going outward: the
+# rounding, the crosswalk (every other stripe), the space and the stop line. That one covers the
+# half where traffic arrives: coming in along -x with y up, a driver's right is -z.
+_LINES = ((), (1, 3, 5, 6, 8, 10), (), (1, 2, 3, 4, 5))
 # (cos, sin) over a quarter turn, the ends exact so that corners meet the straight sides. An even
 # number of steps puts a point at 45 degrees, where a box's corner comes closest to the curb.
 _STEPS = 8
@@ -103,15 +107,16 @@ def _street(params, roads):
     return mesh.done()
 
 
-def _lane(mesh, xs, section, roads, turn=0):
-    """A stretch of plain street along x, with points across it at each of xs."""
+def _lane(mesh, xs, section, roads, turn=0, lines=((),)):
+    """A stretch of street along x, with points across it at each of xs. `lines` holds the painted
+    strips between each two of them."""
     share = dict(section)
 
     def height(_, z):
         return roads.crown_height * share[z] - roads.curb_height
 
-    def part(_, j):
-        return "gutter" if j in _GUTTERS else "road"
+    def part(i, j):
+        return "gutter" if j in _GUTTERS else "line" if j in lines[i] else "road"
 
     _sheet(mesh, xs, [z for z, _ in section], height, part, turn)
 
@@ -142,7 +147,14 @@ def _intersection(held, params, roads):
     mesh = _Mesh()
     _sheet(mesh, across, across, height, part)  # every shape has the +x and +z streets
     for turn in sorted(streets):
-        _lane(mesh, [half, *(half + row for row in _rows(params, roads))], section, roads, turn)
+        _lane(
+            mesh,
+            [half, *(half + row for row in _rows(params, roads))],
+            section,
+            roads,
+            turn,
+            _LINES,
+        )
     radius, low = roads.corner_radius, -roads.curb_height
     for turn in held:
         corner = [
