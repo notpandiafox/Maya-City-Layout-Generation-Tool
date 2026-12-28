@@ -11,7 +11,7 @@ city live in different files, so regenerating the city can never touch what the 
 ```
 city.usda          root: sublayers the three below, strongest first
   placements.usda    the artist's assets. Written only by Export USD in Maya
-  streets.usda       the street ground. Written by every export and every regenerate
+  streets.usda       the roads and sidewalks. Written by every export and every regenerate
   layout.usda        lot frames and placeholder boxes. Written by every export and every regenerate
 ```
 
@@ -55,7 +55,11 @@ city.usda          root: sublayers the three below, strongest first
    was made.
 
 ### streets.usda
-7. `/City/Streets/Ground`: one Mesh, the street ground as drawn in Maya, normals up.
+7. The roads and sidewalks, as [the road meshes spec](../road-meshes/spec.md) says (rules 19 to
+   22): each road shape in use once, as a `class` prim under `/City/Streets/Kit`, and an
+   instanceable reference to it for each block, street and intersection. Its normals keep the
+   curbs' edges sharp and the road smooth. (This was one flat
+   Mesh, `/City/Streets/Ground`, until task R6.)
 
 ### placements.usda
 8. An unlocked lot placement is a prim under its lot frame

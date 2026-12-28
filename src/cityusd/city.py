@@ -6,6 +6,7 @@ from pathlib import Path
 from pxr import Sdf
 
 from citylayout.model import Params
+from citylayout.roads import RoadParams
 from cityusd.layout import layout_layer
 from cityusd.lost import check_lots, on_lots
 from cityusd.placements import covers, placements_layer
@@ -33,21 +34,25 @@ def _layout(layout, params, placements, meters_per_unit):
     return layout_layer(layout, params, meters_per_unit, hidden, rectangles)
 
 
-def write_city(folder, layout, params=Params(), placements=(), meters_per_unit=1.0):
+def write_city(
+    folder, layout, params=Params(), placements=(), meters_per_unit=1.0, roads=RoadParams()
+):
     """Write city.usda and all three layers. Raises LostLot, writing nothing, if an unlocked
     placement's lots aren't in the layout."""
     _write(  # in the order write_files() renames them: see there
         folder,
         {
             "layout.usda": _layout(layout, params, placements, meters_per_unit),
-            "streets.usda": streets_layer(layout, meters_per_unit),
+            "streets.usda": streets_layer(layout, params, roads, meters_per_unit),
             "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
             ROOT: root_layer(meters_per_unit),
         },
     )
 
 
-def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit=1.0):
+def write_layout(
+    folder, layout, params=Params(), placements=(), meters_per_unit=1.0, roads=RoadParams()
+):
     """Write only the generated layers, never placements.usda: what a regenerate does. The
     placements, read back with read_placements(), say which frames it needs and which boxes
     to hide. Writes city.usda too, if it's missing. Raises LostLot, writing nothing, if any
@@ -64,7 +69,7 @@ def write_layout(folder, layout, params=Params(), placements=(), meters_per_unit
             "set the scene's unit back, or export again"
         )
     layers = {"layout.usda": _layout(layout, params, placements, meters_per_unit)}
-    layers["streets.usda"] = streets_layer(layout, meters_per_unit)
+    layers["streets.usda"] = streets_layer(layout, params, roads, meters_per_unit)
     if not (Path(folder) / ROOT).exists():
         layers[ROOT] = root_layer(meters_per_unit)
     _write(folder, layers)
