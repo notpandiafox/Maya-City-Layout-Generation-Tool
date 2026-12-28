@@ -3,13 +3,27 @@
 import json
 import math
 
-from citylayout import PaintedMap, Params
+from citylayout import Layout, PaintedMap, Params
 from citylayout.geometry import point_in_polygon, segments_intersect
 
 
 def rotate(poly, degrees):
     c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
     return tuple((x * c - z * s, x * s + z * c) for x, z in poly)
+
+
+DEFAULTS = Params()
+
+
+def block_city(cells, angle=0.0, params=DEFAULTS):
+    """A layout with a block at each grid position (i, j), and nothing else."""
+    size, pitch = params.block_size, params.block_size + params.street_width
+    blocks = []
+    for i, j in cells:
+        x, z = i * pitch + params.street_width / 2, j * pitch + params.street_width / 2
+        square = ((x, z), (x + size, z), (x + size, z + size), (x, z + size))
+        blocks.append(rotate(square, angle))
+    return Layout(angle, tuple(blocks), (), ())
 
 
 def fully_inside(corners, outline):

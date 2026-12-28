@@ -3,13 +3,14 @@ from collections import Counter
 from dataclasses import replace
 
 import pytest
-from helpers import rotate
+from helpers import block_city, rotate
 
-from citylayout import Layout, LayoutError, Params, generate
+from citylayout import LayoutError, Params, generate
 from citylayout.road_kit import COLORS, kit
 from citylayout.roads import RoadParams, pieces
 
 P, R = Params(), RoadParams()
+CROSSINGS = ("corner", "tee", "diagonal", "inner_corner", "cross")
 ZERO = RoadParams(0.0, 0.0, 0.0, 0.0, 0.0)
 CASES = {
     "defaults": (P, R),
@@ -97,6 +98,17 @@ def test_the_street_is_crowned_between_flat_gutters(gutter):
 
 
 @each_case
+def test_intersections_have_no_holes(params, roads):
+    shapes = kit(params, roads)
+    for shape in CROSSINGS:
+        # Every open edge is on the outside: at a street's end, or down in the gutter.
+        end = max(x for x, _, _ in shapes[shape].points)
+        for a, b in _open_edges(shapes[shape]):
+            at_end = any(abs(a[k]) == abs(b[k]) == end for k in (0, 2))
+            assert at_end or a[1] == b[1] == -roads.curb_height
+
+
+@each_case
 def test_the_street_has_no_holes(params, roads):
     street = kit(params, roads)["street"]
     end, side = (max(p[k] for p in street.points) for k in (0, 2))
@@ -156,38 +168,146 @@ def test_no_box_stands_past_the_curb(gap, radius):
                 assert (x - face[0][0]) * nx + (z - face[0][2]) * nz <= 1e-9
 
 
-@each_case
-def test_a_street_and_its_blocks_have_the_same_points_where_they_touch(params, roads):
-    size, pitch = params.block_size, params.block_size + params.street_width
-    square = ((0.0, 0.0), (size, 0.0), (size, size), (0.0, size))
-    blocks = tuple(
-        tuple((x + pitch / 2 - size / 2, z + j * pitch + pitch / 2 - size / 2) for x, z in square)
-        for j in (-1, 0)
+def _covered(cells, params):
+    """The blocks and the streets around them, from above: their area and outer edge's length."""
+    pitch, half = params.block_size + params.street_width, params.street_width / 2
+    lines = sorted(
+        {k * pitch + side for c in cells for n in c for k in (n, n + 1) for side in (-half, half)}
     )
-    shapes, digits = kit(params, roads), 9
-    placed = {}
-    for piece in pieces(Layout(0.0, blocks, (), ()), params):
-        if piece.shape in shapes:
-            points = shapes[piece.shape].points
-            flat = rotate(tuple((x, z) for x, _, z in points), piece.turn)
-            placed[piece.name] = {
-                (
-                    round(x + piece.center[0], digits),
-                    round(y, digits),
-                    round(z + piece.center[1], digits),
-                )
-                for (x, z), (_, y, _) in zip(flat, points, strict=True)
-            }
-    street = placed["street_x_0_0"]
-    ends = min(x for x, _, _ in street), max(x for x, _, _ in street)
-    bottom = -round(roads.curb_height, digits)
-    for name, side in (("block_0_0", 1), ("block_0_m1", -1)):
-        edge = round(side * params.street_width / 2, digits)
-        touching = {p for p in street if p[2] == edge}
-        assert len(touching) == 2
-        assert touching == {
-            p for p in placed[name] if p[1:] == (bottom, edge) and ends[0] <= p[0] <= ends[1]
-        }
+    spans = list(zip(lines, lines[1:], strict=False))
+
+    def inside(a, b):
+        if not (0 <= a < len(spans) and 0 <= b < len(spans)):
+            return False
+        x, z = sum(spans[a]) / 2, sum(spans[b]) / 2
+        return any(
+            i * pitch - half < x < (i + 1) * pitch + half
+            and j * pitch - half < z < (j + 1) * pitch + half
+            for i, j in cells
+        )
+
+    area = edge = 0.0
+    for a, (x0, x1) in enumerate(spans):
+        for b, (z0, z1) in enumerate(spans):
+            if inside(a, b):
+                area += (x1 - x0) * (z1 - z0)
+                edge += (z1 - z0) * ((not inside(a - 1, b)) + (not inside(a + 1, b)))
+                edge += (x1 - x0) * ((not inside(a, b - 1)) + (not inside(a, b + 1)))
+    return area, edge
+
+
+@pytest.mark.parametrize("angle", [0.0, 20.0])
+@each_case
+def test_a_whole_city_joins_with_no_gap_or_overlap(params, roads, angle):
+    cells = [(0, 0), (1, 0), (0, 1), (-1, -1), (3, 0), (4, 0), (3, 1), (4, 1)]
+    shapes = kit(params, roads)
+    found = pieces(block_city(cells, angle, params), params)
+    assert {piece.shape for piece in found} == set(shapes) and len(shapes) == 7
+    edges, area = Counter(), 0.0
+    for piece in found:
+        for _, face in _faces(shapes[piece.shape]):
+            area += _normal(face)[1] / 2
+            flat = rotate(tuple((x, z) for x, _, z in face), piece.turn)
+            placed = [
+                (round(x + piece.center[0], 9), round(y, 9), round(z + piece.center[1], 9))
+                for (x, z), (_, y, _) in zip(flat, face, strict=True)
+            ]
+            edges.update(zip(placed, placed[1:] + placed[:1], strict=True))
+    assert set(edges.values()) == {1}
+    # Two faces run along a shared edge in opposite ways, so an edge without its reverse is open.
+    # Only the ring road's outer edge may be, and all of it lies in the gutter.
+    lone = [(a, b) for a, b in edges if (b, a) not in edges]
+    assert {y for edge in lone for _, y, _ in edge} == {round(-roads.curb_height, 9)}
+    expected_area, expected_edge = _covered(cells, params)
+    assert sum(math.dist(a, b) for a, b in lone) == pytest.approx(expected_edge)
+    assert area == pytest.approx(expected_area)
+
+
+@each_case
+def test_intersections_stay_between_the_gutter_and_the_crown(params, roads):
+    shapes = kit(params, roads)
+    low = -roads.curb_height
+    top = max(y for _, y, _ in shapes["street"].points)
+    for shape in CROSSINGS:
+        assert max(y for _, y, _ in shapes[shape].points) == pytest.approx(top)
+        for part, face in _faces(shapes[shape]):
+            heights = [y for _, y, _ in face]
+            assert part in ("road", "gutter")
+            assert low <= min(heights) and max(heights) <= top + 1e-12
+            if part == "gutter":
+                assert heights == [low] * len(heights)
+
+
+def _heights(mesh):
+    return {(round(x, 9), round(z, 9)): y for x, y, z in mesh.points}
+
+
+def test_the_crowns_blend_by_hand():
+    # The road is 3 wide each side of its middle: gutter -0.15, top -0.05.
+    shapes = {shape: _heights(kit(P, R)[shape]) for shape in CROSSINGS}
+    for shape, heights in shapes.items():
+        reach = 7.3  # half a street and the 4.3 its lines need
+        for x, z in ((reach, 0.0), (0.0, reach)):
+            assert heights[x, z] == pytest.approx(-0.05)
+        assert ((-reach, 0.0) in heights) == (shape != "corner")
+        assert ((0.0, -reach) in heights) == (shape not in ("corner", "tee"))
+    # Two through streets, and a tee's one, keep their full crown all the way across.
+    for shape in ("cross", "diagonal", "inner_corner", "tee"):
+        assert {round(y, 9) for (_, z), y in shapes[shape].items() if z == 0} == {-0.05}
+    for shape in ("cross", "diagonal", "inner_corner"):
+        assert {round(y, 9) for (x, _), y in shapes[shape].items() if x == 0} == {-0.05}
+    # Where no street leaves, the crown has run out before the gutter.
+    for z in (-2.7, -3.0):
+        assert {y for (_, b), y in shapes["tee"].items() if b == z} == {-0.15}
+        assert {y for (_, b), y in shapes["corner"].items() if b == z} == {-0.15}
+        assert {y for (a, _), y in shapes["corner"].items() if a == z} == {-0.15}
+    # At 1.5 from a street's middle its crown has 1 - (5/9)^2 of its height.
+    left = (5 / 9) ** 2
+    assert shapes["cross"][1.5, 1.5] == pytest.approx(-0.15 + 0.1 * (1 - left * left))
+    # 1.5 toward a tee's closed side is 2/9 of the way across, and the fall is eased at both ends.
+    eased = 3 * (2 / 9) ** 2 - 2 * (2 / 9) ** 3
+    assert shapes["tee"][0.0, -1.5] == pytest.approx(-0.15 + 0.1 * (1 - left * (1 - eased)))
+    # In a corner the crown falls off evenly on both sides of the diagonal.
+    corner = shapes["corner"]
+    assert all(corner[z, x] == pytest.approx(y) for (x, z), y in corner.items())
+
+
+def test_gutters_meet_where_two_streets_cross():
+    for shape in CROSSINGS:
+        parts = [
+            part
+            for part, face in _faces(kit(P, R)[shape])
+            if all(2.7 - 1e-9 <= abs(p[k]) <= 3.0 for p in face for k in (0, 2))
+        ]
+        assert parts == ["gutter"] * 4
+
+
+def test_only_a_side_with_no_street_has_a_gutter_across_it():
+    for shape in CROSSINGS:
+        middle = {"west": set(), "south": set()}
+        for part, face in _faces(kit(P, R)[shape]):
+            x, z = (sum(p[k] for p in face) / len(face) for k in (0, 2))
+            if abs(z) < 2.7 and -3.0 < x < -2.7:
+                middle["west"].add(part)
+            if abs(x) < 2.7 and -3.0 < z < -2.7:
+                middle["south"].add(part)
+        assert middle["west"] == {"gutter" if shape == "corner" else "road"}
+        assert middle["south"] == {"gutter" if shape in ("corner", "tee") else "road"}
+
+
+@pytest.mark.parametrize("radius", [0.0, 1.5])
+def test_a_rounded_corner_is_filled_only_where_there_is_a_block(radius):
+    filled = {"corner": 1, "tee": 2, "diagonal": 2, "inner_corner": 3, "cross": 4}
+    for shape, count in filled.items():
+        mesh = kit(P, replace(R, corner_radius=radius))[shape]
+        beyond = [
+            face
+            for part, face in _faces(mesh)
+            if part == "gutter" and min(min(abs(x), abs(z)) for x, _, z in face) >= 3.0
+        ]
+        assert len({tuple(p[k] > 0 for k in (0, 2)) for f in beyond for p in f}) == (
+            count if radius else 0
+        )
 
 
 def test_too_big_settings_give_the_cut_ones_and_bad_ones_are_refused():

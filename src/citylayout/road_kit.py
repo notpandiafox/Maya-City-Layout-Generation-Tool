@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 
-from citylayout.roads import check_roads, fit_roads
+from citylayout.roads import _SHAPES, check_roads, fit_roads
 
 COLORS = {
     "road": (0.16, 0.16, 0.18),
@@ -14,6 +14,7 @@ COLORS = {
     "ground": (0.45, 0.55, 0.4),
 }
 STRIPES = 9  # across the road between the gutters, the middle one split in two
+_GUTTERS = (0, STRIPES + 2)  # the first and last strips of the cross-section
 # (cos, sin) over a quarter turn, the ends exact so that corners meet the straight sides. An even
 # number of steps puts a point at 45 degrees, where a box's corner comes closest to the curb.
 _STEPS = 8
@@ -60,12 +61,11 @@ class _Mesh:
 
 
 def _section(params, roads):
-    """The road's cross-section: (distance from its middle, height above the gutter) points."""
+    """The road's cross-section: (distance from its middle, share of the crown's height) points."""
     half = params.street_width / 2
     edge = half - roads.gutter_width
     across = sorted([0.0, *((2 * k - STRIPES) / STRIPES for k in range(STRIPES + 1))])
-    crown = [(u * edge, roads.crown_height * (1 - u * u)) for u in across]
-    return [(-half, 0.0), *crown, (half, 0.0)]
+    return [(-half, 0.0), *((u * edge, 1 - u * u) for u in across), (half, 0.0)]
 
 
 def _rows(params, roads):
@@ -81,13 +81,79 @@ def _rows(params, roads):
     return rows
 
 
+def _sheet(mesh, xs, zs, height, part, turn=0):
+    """A grid of faces over xs and zs, turned by quarter turns. `part(i, j)` names each face."""
+
+    def point(x, z):
+        y = height(x, z)
+        for _ in range(turn):
+            x, z = -z, x
+        return (x, y, z)
+
+    for i, (x0, x1) in enumerate(zip(xs, xs[1:], strict=False)):
+        for j, (z0, z1) in enumerate(zip(zs, zs[1:], strict=False)):
+            mesh.face(part(i, j), [point(x0, z0), point(x0, z1), point(x1, z1), point(x1, z0)])
+
+
 def _street(params, roads):
     end = params.block_size / 2 - _rows(params, roads)[-1]
-    section = [(z, lift - roads.curb_height) for z, lift in _section(params, roads)]
+    section = _section(params, roads)
     mesh = _Mesh()
-    for k, ((z0, y0), (z1, y1)) in enumerate(zip(section, section[1:], strict=False)):
-        part = "gutter" if k in (0, len(section) - 2) else "road"
-        mesh.face(part, [(-end, y0, z0), (-end, y1, z1), (end, y1, z1), (end, y0, z0)])
+    _lane(mesh, [-end, end], section, roads)
+    return mesh.done()
+
+
+def _lane(mesh, xs, section, roads, turn=0):
+    """A stretch of plain street along x, with points across it at each of xs."""
+    share = dict(section)
+
+    def height(_, z):
+        return roads.crown_height * share[z] - roads.curb_height
+
+    def part(_, j):
+        return "gutter" if j in _GUTTERS else "road"
+
+    _sheet(mesh, xs, [z for z, _ in section], height, part, turn)
+
+
+def _intersection(held, params, roads):
+    """The shape with a block at each of the `held` positions (see roads._AROUND)."""
+    section = _section(params, roads)
+    share = dict(section)
+    across, half = [z for z, _ in section], params.street_width / 2
+    edge = half - roads.gutter_width
+    streets = {(k + side) % 4 for k in held for side in (0, 1)}  # +x, +z, -x, -z
+
+    def fade(t, side):
+        """1 across the middle, or an even fall to 0 toward a side with no street."""
+        if side in streets:
+            return 1.0
+        u = min(max((t / edge + 1) / 2, 0.0), 1.0)
+        return u * u * (3 - 2 * u)
+
+    def height(x, z):
+        a, b = share[z] * fade(x, 2), share[x] * fade(z, 3)
+        return roads.crown_height * (a + b - a * b) - roads.curb_height
+
+    def part(i, j):
+        closed = (i == 0 and 2 not in streets) or (j == 0 and 3 not in streets)
+        return "gutter" if closed or (i in _GUTTERS and j in _GUTTERS) else "road"
+
+    mesh = _Mesh()
+    _sheet(mesh, across, across, height, part)  # every shape has the +x and +z streets
+    for turn in sorted(streets):
+        _lane(mesh, [half, *(half + row for row in _rows(params, roads))], section, roads, turn)
+    radius, low = roads.corner_radius, -roads.curb_height
+    for turn in held:
+        corner = [
+            (half, half),
+            *((half + radius * (1 - c), half + radius * (1 - s)) for c, s in _ARC),
+        ]
+        for _ in range(turn):
+            corner = [(-z, x) for x, z in corner]
+        middle, *curve = [(x, low, z) for x, z in corner]
+        for a, b in zip(curve, curve[1:], strict=False):
+            mesh.face("gutter", [middle, a, b])
     return mesh.done()
 
 
@@ -125,4 +191,5 @@ def kit(params, roads):
     """{shape: its mesh}. Raises LayoutError on a bad road setting; a too-big one is cut to fit."""
     check_roads(roads)
     roads = fit_roads(roads, params)
-    return {"block": _block(params, roads), "street": _street(params, roads)}
+    crossings = {shape: _intersection(held, params, roads) for shape, held in _SHAPES.items()}
+    return {"block": _block(params, roads), "street": _street(params, roads), **crossings}

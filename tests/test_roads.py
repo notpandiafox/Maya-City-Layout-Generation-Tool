@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import fields, replace
 
 import pytest
-from helpers import rotate
+from helpers import block_city, rotate
 
 from citylayout import Layout, LayoutError, Params, generate
 from citylayout.roads import RoadParams, check_roads, fit_roads, pieces
@@ -28,16 +28,6 @@ def _key(point):
 
 def _directions(points, degrees):
     return {_key(p) for p in rotate(tuple(points), degrees)}
-
-
-def _city(cells, angle=0.0):
-    """A layout with a block at each grid position (i, j), and nothing else."""
-    blocks = []
-    for i, j in cells:
-        x, z = i * 26.0 + 3.0, j * 26.0 + 3.0
-        square = ((x, z), (x + 20.0, z), (x + 20.0, z + 20.0), (x, z + 20.0))
-        blocks.append(rotate(square, angle))
-    return Layout(angle, tuple(blocks), (), ())
 
 
 def _by_name(layout, params=P):
@@ -72,7 +62,7 @@ def test_every_block_is_ringed_and_no_piece_appears_twice(outline, angle):
 
 
 def test_one_block_by_hand():
-    found = {p.name: (p.shape, p.center, p.turn) for p in pieces(_city([(3, -2)]), P)}
+    found = {p.name: (p.shape, p.center, p.turn) for p in pieces(block_city([(3, -2)]), P)}
     assert found == {
         "block_3_m2": ("block", (91.0, -39.0), 0.0),
         "street_x_3_m2": ("street", (91.0, -52.0), 0.0),
@@ -90,7 +80,7 @@ def test_one_block_by_hand():
 @pytest.mark.parametrize("mask", range(1, 16))
 def test_each_intersection_shape_at_every_turn(mask, angle):
     around = {q for k, q in enumerate(QUADRANTS) if mask >> k & 1}
-    layout = _city([((x - 1) // 2, (z - 1) // 2) for x, z in around], angle)
+    layout = block_city([((x - 1) // 2, (z - 1) // 2) for x, z in around], angle)
     middle = _by_name(layout)["intersection_0_0"]
     assert middle.center == pytest.approx((0.0, 0.0))
     assert _directions(AROUND[middle.shape], middle.turn) == _directions(around, angle)
@@ -98,16 +88,16 @@ def test_each_intersection_shape_at_every_turn(mask, angle):
 
 def test_a_symmetric_intersection_is_not_turned_more_than_it_needs():
     # An artist's asset can be less symmetric than the shape it replaces, so its turn shows.
-    cross = _by_name(_city([(0, 0), (-1, 0), (-1, -1), (0, -1)]))["intersection_0_0"]
+    cross = _by_name(block_city([(0, 0), (-1, 0), (-1, -1), (0, -1)]))["intersection_0_0"]
     diagonals = [
-        _by_name(_city(cells))["intersection_0_0"]
+        _by_name(block_city(cells))["intersection_0_0"]
         for cells in ([(0, 0), (-1, -1)], [(-1, 0), (0, -1)])
     ]
     assert (cross.shape, cross.turn) == ("cross", 0.0)
     assert [(p.shape, p.turn) for p in diagonals] == [("diagonal", 0.0), ("diagonal", 90.0)]
 
 
-def test_the_shapes_in_a_whole_square_city():
+def test_the_shapes_in_a_whole_squareblock_city():
     shapes = Counter(p.shape for p in pieces(generate(SQUARE, (), P), P))
     assert shapes == {"block": 64, "street": 144, "corner": 4, "tee": 28, "cross": 49}
 
@@ -125,7 +115,7 @@ def test_names_stay_when_the_outline_grows():
 
 def test_turning_the_grid_turns_the_pieces():
     cells = [(0, 0), (1, 0), (0, 1), (-2, -3)]
-    flat, turned = _by_name(_city(cells)), _by_name(_city(cells, 25.0))
+    flat, turned = _by_name(block_city(cells)), _by_name(block_city(cells, 25.0))
     assert flat and flat.keys() == turned.keys()
     for name, piece in flat.items():
         assert turned[name].shape == piece.shape
@@ -135,8 +125,8 @@ def test_turning_the_grid_turns_the_pieces():
 
 def test_the_order_does_not_depend_on_the_blocks_order():
     cells = [(0, 0), (1, 0), (0, 1), (-2, -3)]
-    found = pieces(_city(cells), P)
-    assert found and found == pieces(_city(cells[::-1]), P)
+    found = pieces(block_city(cells), P)
+    assert found and found == pieces(block_city(cells[::-1]), P)
 
 
 def test_a_tiny_grid_far_from_the_origin_keeps_its_grid_positions():
