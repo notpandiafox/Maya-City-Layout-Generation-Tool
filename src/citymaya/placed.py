@@ -68,7 +68,7 @@ def _unlinked(stands):
     known = {p.path for p in stands}
     return [
         path
-        for path in cmds.ls("*.lotFrame", objectsOnly=True, long=True)
+        for path in cmds.ls("*.lotFrame", recursive=True, objectsOnly=True, long=True)
         if path not in known
         and not cmds.listConnections(f"{path}.locked", source=False, type="cityLayout")
     ]
@@ -85,12 +85,25 @@ def _is_copy(path):
 
 
 def copies(stands):
-    """The copied placements, as the locked free ones join makes them (spec req 18)."""
-    return [
-        _stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]"))
-        for path in _unlinked(stands)
-        if _is_copy(path)
-    ]
+    """The copied placements, as the locked free ones join makes them (spec req 18). Refuses one
+    whose attributes join writes are locked or connected, before anything is written."""
+    found = [path for path in _unlinked(stands) if _is_copy(path)]
+    for path in found:
+        for attribute in _joins(path, stands):
+            if draw.plug(path, attribute).isFreeToChange() != om.MPlug.kFreeToChange:
+                raise CityError(
+                    f"{path.split('|')[-1]} can't join the city: its {attribute} is locked or "
+                    "connected: free it"
+                )
+    return [_stand(path, True, (), cmds.getAttr(f"{path}.worldMatrix[0]")) for path in found]
+
+
+def _joins(path, stands):
+    """The attributes join writes on a copy: in its original's lot frame, the frame's place too."""
+    frames = [lot_frame_of(p.path) for p in stands]
+    if any(frame and path.startswith(f"{frame}|") for frame in frames):
+        return ("offsetParentMatrix", "inheritsTransform", "lotIds", "locked")
+    return ("lotIds", "locked")
 
 
 def left_behind(stands):
@@ -137,8 +150,7 @@ def join(city, path, stands):
     which put it back there, and so would writing its translate or rotateY. So it stays, and stops
     following: the frame's place goes into its offset matrix.
     """
-    frames = [lot_frame_of(p.path) for p in stands]
-    if any(frame and path.startswith(f"{frame}|") for frame in frames):
+    if "inheritsTransform" in _joins(path, stands):
         around = cmds.getAttr(f"{path}.parentMatrix[0]")  # its own offset matrix is in it
         cmds.setAttr(f"{path}.offsetParentMatrix", around, type="matrix")
         cmds.setAttr(f"{path}.inheritsTransform", False)

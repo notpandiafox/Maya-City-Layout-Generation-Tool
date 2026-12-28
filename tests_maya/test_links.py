@@ -374,3 +374,30 @@ def test_a_tilted_copy_stops_the_city_by_name(city, swapped, warnings):
     cmds.setAttr(f"{copy}.rotateAxisX", 20)
     live.tick()
     assert copy.split("|")[-1] in warnings[-1] and "tilted" in warnings[-1]
+
+
+@pytest.mark.parametrize("attribute", ["inheritsTransform", "offsetParentMatrix", "lotIds"])
+def test_a_copy_that_cant_join_stops_the_city_by_name_and_writes_nothing(
+    city, swapped, warnings, attribute
+):
+    cmds.setAttr(f"{swapped}.{attribute}", lock=True)
+    copy = _duplicate(swapped)  # keeps the lock
+    stood, lot_ids = where(swapped), cmds.getAttr(f"{copy}.lotIds")
+    _turn_grid(city)
+    name = copy.split("|")[-1]
+    assert f"{name} can't join the city: its {attribute} is locked or connected" in warnings[-1]
+    assert "update failed" not in warnings[-1]
+    assert placements.find(city) == [swapped]
+    assert cmds.getAttr(f"{copy}.lotIds") == lot_ids
+    assert where(swapped) == stood
+    cmds.setAttr(f"{copy}.{attribute}", lock=False)
+    scene.redraw(city)
+    assert placements.find(city) == [swapped, copy]
+
+
+def test_a_copy_in_a_namespace_joins(city, swapped):
+    copy = _duplicate(swapped)
+    cmds.namespace(add="other")
+    copy = cmds.ls(cmds.rename(copy, "other:towerCopy"), long=True)[0]
+    live.tick()
+    assert placements.find(city) == [swapped, copy]
