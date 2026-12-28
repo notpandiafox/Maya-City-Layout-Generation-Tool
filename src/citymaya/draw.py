@@ -131,6 +131,15 @@ def _ground(parent, blocks):
     _show(parent, bool(counts))
 
 
+def _pinned(plug):
+    """A plug update() can't move: locked, or driven, as a key is, which Maya still lets one set."""
+    driven = [plug]
+    if plug.isCompound:  # translate, rotate and scale: a key drives one child, as rotateY
+        driven += [plug.child(i) for i in range(plug.numChildren())]
+    free = plug.isFreeToChange() == om.MPlug.kFreeToChange
+    return not free or any(p.isDestination for p in driven)
+
+
 def ready(city, layout):
     """What update() draws a layout with: (street ground, {lot id: box node}, the cube, lot ids
     with no box yet, copied boxes). Refuses, before anything changes, what update() couldn't draw
@@ -139,11 +148,14 @@ def ready(city, layout):
     missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
     if missing and not cube:
         raise CityError(f"the city's {_DRAWN['cube']} was deleted: undo the delete")
-    free = om.MPlug.kFreeToChange
-    for node in (streets, *have.values()):
-        if om.MFnDagNode(_path(node)).findPlug("visibility", False).isFreeToChange() != free:
-            name = node.split("|")[-1]
-            raise CityError(f"{name}'s visibility is locked or connected: free it")
+    written = [(streets, ("visibility",))]  # what update() writes: a box's place, and showing it
+    written += [(node, ("visibility", "translate", "rotate", "scale")) for node in have.values()]
+    for node, attributes in written:
+        fn = om.MFnDagNode(_path(node))
+        for attribute in attributes:
+            if _pinned(fn.findPlug(attribute, False)):
+                name = node.split("|")[-1]
+                raise CityError(f"{name}'s {attribute} is locked or connected: free it")
     return streets, have, cube, missing, copies
 
 

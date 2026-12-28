@@ -233,3 +233,23 @@ def test_a_locked_visibility_is_refused_by_name_before_any_box_changes(city, nod
     cmds.setAttr(f"{node}.visibility", lock=False)
     scene.redraw(city)
     assert_drawn(city, layout(city))
+
+
+@pytest.mark.parametrize(
+    "pin, channel",
+    [
+        (lambda node: cmds.setAttr(f"{node}.translateX", lock=True), "translate"),
+        (lambda node: cmds.setKeyframe(node, attribute="rotateY"), "rotate"),
+        (lambda node: cmds.setAttr(f"{node}.scaleZ", lock=True), "scale"),
+    ],
+    ids=["locked translateX", "keyed rotateY", "locked scaleZ"],
+)
+def test_a_pinned_box_channel_is_refused_by_name_before_any_box_changes(city, pin, channel):
+    node = sorted(draw.boxes(city).values())[-1]
+    pin(node)
+    good = _state(city)
+    cmds.setAttr(f"{city}.grid_angle", cmds.getAttr(f"{city}.grid_angle") + 20)
+    name = node.split("|")[-1]
+    with pytest.raises(CityError, match=f"{name}'s {channel} is locked or connected"):
+        scene.redraw(city)
+    assert _state(city) == good
