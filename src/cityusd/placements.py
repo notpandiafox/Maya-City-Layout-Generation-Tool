@@ -1,5 +1,5 @@
 """placements.usda: the artist's assets, written from Placement records and read back
-(USD spec rules 8-13, 16)."""
+(USD spec rules 8-13, 16), and the road shapes swapped for assets (road meshes spec rule 30)."""
 
 import math
 import os
@@ -12,6 +12,7 @@ from cityusd.assets import open_asset, read_asset
 from cityusd.layout import frame_center, frame_name
 from cityusd.model import Placement
 from cityusd.stage import city_layer, prim_names
+from cityusd.streets import KIT
 
 DOUBLE = UsdGeom.XformOp.PrecisionDouble
 
@@ -43,23 +44,56 @@ def _on_frame(placement, layout):
     return frame, local, placement.rotate_y + layout.angle
 
 
-def placements_layer(placements, layout, folder, meters_per_unit=1.0):
+def placements_layer(placements, layout, folder, meters_per_unit=1.0, swaps=None):
     """placements.usda in memory: unlocked placements under their lot frame, the rest under
-    /City/Placements, each referencing its asset at true size."""
+    /City/Placements, each referencing its asset at true size. `swaps` is {road shape: asset}."""
     layer = city_layer("placements.usda", meters_per_unit)
-    references = _author(Usd.Stage.Open(layer), placements, layout, meters_per_unit)
+    stage = Usd.Stage.Open(layer)
+    references = _author(stage, placements, layout, meters_per_unit)
+    swapped = _author_swaps(stage, swaps or {}, meters_per_unit)
+    del stage
     # Added after the stage is gone: a stage on this unsaved layer would try to open each asset
     # relative to it, and fail, since only the written file sits in `folder`.
     for path, placement in references:
         spec = layer.GetPrimAtPath(path)
         spec.referenceList.Prepend(Sdf.Reference(_asset_path(placement.asset, folder)))
         spec.instanceable = True
+    for path, asset in swapped:
+        reference = Sdf.Reference(_asset_path(asset, folder))
+        layer.GetPrimAtPath(path).referenceList.Prepend(reference)
     # Frames only add to what layout.usda defines (rule 8): defining them here would draw a
-    # placement whose frame is gone at its offset, as if that were a world position.
-    lots = layer.GetPrimAtPath("/City/Lots")
-    for frame in [lots, *lots.nameChildren] if lots else []:
-        frame.specifier = Sdf.SpecifierOver
+    # placement whose frame is gone at its offset, as if that were a world position. Swaps only add
+    # to the kit shapes streets.usda defines, so one whose shape is out of use draws nothing.
+    for parent in ("/City/Lots", "/City/Streets", KIT):
+        spec = layer.GetPrimAtPath(parent)
+        for only_adds in [spec, *spec.nameChildren] if spec else []:
+            only_adds.specifier = Sdf.SpecifierOver
     return layer
+
+
+def _fit(xform, asset, meters_per_unit):
+    """Adds the ops that bring the asset to the city's units and up axis. Returns its stage."""
+    stage = open_asset(asset, Usd.Stage.LoadNone)  # only its settings are read
+    scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
+    xform.AddScaleOp(DOUBLE, "units").Set(Gf.Vec3d(scale))
+    if UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z:
+        xform.AddRotateXOp(DOUBLE, "upAxis").Set(-90.0)  # turns +Z up to +Y up
+    return stage
+
+
+def _author_swaps(stage, swaps, meters_per_unit):
+    """An Asset beside each swapped kit shape's mesh, which is turned off. Not on the shape itself:
+    each piece's own transform would replace the asset's. Returns (prim path, asset) pairs."""
+    swapped = []
+    for shape, asset in sorted(swaps.items()):
+        xform = UsdGeom.Xform.Define(stage, f"{KIT}/{shape}/Asset")
+        source = _fit(xform, asset, meters_per_unit)
+        own = source.GetDefaultPrim()
+        if own.IsA(UsdGeom.Gprim):  # the asset is one mesh: as an Xform it would draw nothing
+            xform.GetPrim().SetTypeName(own.GetTypeName())
+        swapped.append((xform.GetPath(), asset))
+        stage.OverridePrim(f"{KIT}/{shape}/Mesh").SetActive(False)
+    return swapped
 
 
 def _author(stage, placements, layout, meters_per_unit):
@@ -75,11 +109,7 @@ def _author(stage, placements, layout, meters_per_unit):
         references.append((prim.GetPath(), placement))
         xform.AddTranslateOp(DOUBLE).Set(Gf.Vec3d(*local))
         xform.AddRotateYOp(DOUBLE).Set(turn)
-        asset = open_asset(placement.asset, Usd.Stage.LoadNone)  # only its settings are read
-        scale = UsdGeom.GetStageMetersPerUnit(asset) / meters_per_unit
-        xform.AddScaleOp(DOUBLE, "units").Set(Gf.Vec3d(scale))
-        if UsdGeom.GetStageUpAxis(asset) == UsdGeom.Tokens.z:
-            xform.AddRotateXOp(DOUBLE, "upAxis").Set(-90.0)  # turns +Z up to +Y up
+        _fit(xform, placement.asset, meters_per_unit)
         prim.CreateAttribute("city:lotIds", Sdf.ValueTypeNames.StringArray).Set(
             Vt.StringArray(list(placement.lot_ids))
         )

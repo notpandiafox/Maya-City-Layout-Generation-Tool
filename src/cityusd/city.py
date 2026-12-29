@@ -35,16 +35,17 @@ def _layout(layout, params, placements, meters_per_unit):
 
 
 def write_city(
-    folder, layout, params=Params(), placements=(), meters_per_unit=1.0, roads=RoadParams()
-):
-    """Write city.usda and all three layers. Raises LostLot, writing nothing, if an unlocked
-    placement's lots aren't in the layout."""
+    folder, layout, params=Params(), placements=(), meters_per_unit=1.0, roads=RoadParams(),
+    swaps=None,
+):  # fmt: skip
+    """Write city.usda and all three layers. `swaps` is {road shape: the asset shown in its place}.
+    Raises LostLot, writing nothing, if an unlocked placement's lots aren't in the layout."""
     _write(  # in the order write_files() renames them: see there
         folder,
         {
             "layout.usda": _layout(layout, params, placements, meters_per_unit),
             "streets.usda": streets_layer(layout, params, roads, meters_per_unit),
-            "placements.usda": placements_layer(placements, layout, folder, meters_per_unit),
+            "placements.usda": placements_layer(placements, layout, folder, meters_per_unit, swaps),
             ROOT: root_layer(meters_per_unit),
         },
     )

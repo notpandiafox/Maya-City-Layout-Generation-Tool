@@ -69,6 +69,7 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 | Not picked | `mayaSelectability` off on the stage's root prim | A reference override doesn't stop USD picking (R1) |
 | Saving | The stage is the value of `cityStreets.roadStage`, an attribute Maya never saves, connected to the shape's `inStageData` (R8) | mayaUSD leaves a connected stage alone. Taking the stage off before a save works only if that callback runs before mayaUSD's, and Maya runs them in no fixed order |
 | Shapes not in use | An inactive instancer (R8) | An empty one logs a warning on every redraw (R1) |
+| How a swap is written in USD | An `Asset` prim beside the kit shape's `Mesh`, with the asset's unit and up-axis ops. The `Mesh` is made inactive (R9) | On the shape itself, each piece's own transform would replace the asset's |
 | Where a swap is stored | One text attribute per shape on the city, such as `road_cross` | Setting it is the undo step, and live update redraws from it |
 
 ### 3. Layout
