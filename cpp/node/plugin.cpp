@@ -106,7 +106,11 @@ MStatus CityLayoutNode::initialize() {
     map_values = typed.create("map_values", "map_values", MFnData::kDoubleArray);
     addAttribute(map_values);
     addAttribute(typed.create("map_image_values", "map_image_values", MFnData::kDoubleArray));
-    addAttribute(typed.create("map_image", "map_image", MFnData::kString));
+    // The files the artist swapped road shapes for: one per citylayout.roads.KIT_SHAPES.
+    for (const char* name : {"map_image", "road_block", "road_street", "road_corner", "road_tee",
+                             "road_diagonal", "road_inner_corner", "road_cross"}) {
+        addAttribute(typed.create(name, name, MFnData::kString));
+    }
     map_origin_x = numeric.create("map_origin_x", "map_origin_x", MFnNumericData::kDouble, 0.0);
     addAttribute(map_origin_x);
     map_origin_z = numeric.create("map_origin_z", "map_origin_z", MFnNumericData::kDouble, 0.0);

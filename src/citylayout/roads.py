@@ -56,6 +56,7 @@ SHAPES = {
     "inner_corner": (0, 1, 2),
     "cross": (0, 1, 2, 3),
 }
+KIT_SHAPES = ("block", "street", *SHAPES)  # every shape a piece can have
 # Every set of held positions: its shape and quarter turns, the fewest that give it.
 _CROSSINGS = {
     frozenset((k + quarter) % 4 for k in held): (shape, quarter)

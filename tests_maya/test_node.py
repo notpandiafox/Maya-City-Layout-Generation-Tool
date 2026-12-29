@@ -8,7 +8,7 @@ import pytest
 from maya import cmds
 
 from citylayout import Params
-from citylayout.roads import RoadParams
+from citylayout.roads import KIT_SHAPES, RoadParams
 
 ROOT = Path(__file__).resolve().parent.parent
 EXTRA = {"fit_tolerance": 0.25, "grid_angle": 0.0}  # the node's settings beyond Params
@@ -33,6 +33,14 @@ def test_the_city_node_has_one_attribute_per_setting_with_its_default():
     for name, value in expected.items():
         kind = "long" if isinstance(value, int) else "double"
         assert cmds.getAttr(f"{node}.{name}", type=True) == kind, name
+
+
+def test_the_city_node_has_an_empty_text_attribute_per_road_shape():
+    node = cmds.createNode("cityLayout")
+    assert len(KIT_SHAPES) == 7
+    for shape in KIT_SHAPES:
+        assert cmds.getAttr(f"{node}.road_{shape}", type=True) == "string"
+        assert not cmds.getAttr(f"{node}.road_{shape}")
 
 
 @pytest.mark.parametrize("kind", ["mayaAscii", "mayaBinary"])

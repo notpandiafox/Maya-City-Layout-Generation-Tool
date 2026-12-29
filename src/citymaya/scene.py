@@ -281,7 +281,8 @@ def create_city(curve):
 
 
 def _show_roads(city, layout):
-    road_stage.show(road_stage.linked(city), layout, params(city), roads(city))
+    shape, swaps = road_stage.linked(city), road_stage.swaps(city)
+    return road_stage.show(shape, layout, params(city), roads(city), swaps)
 
 
 def add_center(city):
@@ -328,9 +329,11 @@ def redraw(city):
         on_lots = p.lot_ids and not p.locked
         hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
     copied_boxes = draw.update(drawing, layout, hidden)
-    _show_roads(city, layout)
+    road_warnings = _show_roads(city, layout)
     shape = parse_outline(outline(city)) if stands else ()
-    return _too_small(layout) + copied_boxes + _street_warnings(stands, layout, shape)
+    return (
+        _too_small(layout) + copied_boxes + road_warnings + _street_warnings(stands, layout, shape)
+    )
 
 
 def layout(city):

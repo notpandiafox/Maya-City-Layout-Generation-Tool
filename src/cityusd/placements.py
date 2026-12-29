@@ -81,17 +81,24 @@ def _fit(xform, asset, meters_per_unit):
     return stage
 
 
+def road_asset(stage, path, asset, meters_per_unit):
+    """The prim that shows an asset in place of a road shape, but for its reference. The Maya tool
+    draws swaps with it too."""
+    xform = UsdGeom.Xform.Define(stage, path)
+    source = _fit(xform, asset, meters_per_unit)
+    own = source.GetDefaultPrim()
+    if own.IsA(UsdGeom.Gprim):  # the asset is one mesh: as an Xform it would draw nothing
+        xform.GetPrim().SetTypeName(own.GetTypeName())
+
+
 def _author_swaps(stage, swaps, meters_per_unit):
     """An Asset beside each swapped kit shape's mesh, which is turned off. Not on the shape itself:
     each piece's own transform would replace the asset's. Returns (prim path, asset) pairs."""
     swapped = []
     for shape, asset in sorted(swaps.items()):
-        xform = UsdGeom.Xform.Define(stage, f"{KIT}/{shape}/Asset")
-        source = _fit(xform, asset, meters_per_unit)
-        own = source.GetDefaultPrim()
-        if own.IsA(UsdGeom.Gprim):  # the asset is one mesh: as an Xform it would draw nothing
-            xform.GetPrim().SetTypeName(own.GetTypeName())
-        swapped.append((xform.GetPath(), asset))
+        path = f"{KIT}/{shape}/Asset"
+        road_asset(stage, path, asset, meters_per_unit)
+        swapped.append((path, asset))
         stage.OverridePrim(f"{KIT}/{shape}/Mesh").SetActive(False)
     return swapped
 

@@ -71,6 +71,8 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 | Shapes not in use | An inactive instancer (R8) | An empty one logs a warning on every redraw (R1) |
 | How a swap is written in USD | An `Asset` prim beside the kit shape's `Mesh`, with the asset's unit and up-axis ops. The `Mesh` is made inactive (R9) | On the shape itself, each piece's own transform would replace the asset's |
 | Where a swap is stored | One text attribute per shape on the city, such as `road_cross` | Setting it is the undo step, and live update redraws from it |
+| When a swapped file is read | When it's swapped, even if it's the same file again, and when the scene opens. Its size is kept on the stage (R10) | A drag never waits for a big asset |
+| A swapped file that's missing when the scene opens | A warning, and the generated shape is shown. The swap stays (R10) | One lost road file shouldn't stop the whole city |
 
 ### 3. Layout
 
@@ -80,6 +82,7 @@ src/citylayout/road_kit.py    KitMesh, kit(params, roads): the seven meshes; par
 src/cityusd/streets.py        streets.usda from the kit and pieces
 src/cityusd/placements.py     the swap overrides on kit shapes
 src/citymaya/roads.py         the stage that shows the roads; swap and reset
+src/citymaya/assets.py        reads an artist's USD file, for placements and roads
 tests/test_roads.py, test_road_kit.py          CI
 tests_usd/test_streets.py, test_road_swap.py   CI and mayapy
 tests_maya/test_roads.py, test_road_swap.py    mayapy, on both nodes

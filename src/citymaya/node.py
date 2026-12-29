@@ -8,7 +8,8 @@ same element of `placement_matrices`, so linking, unlinking, locking, unlocking 
 a parent of it, dirties the city.
 The map is stored as `map_origin_x`, `map_origin_z`, `map_cell`, `map_columns`, `map_rows` and
 `map_values` (row by row along z), so a compute node can read it as is. A loaded map image keeps
-its file path in `map_image` and its values in `map_image_values`.
+its file path in `map_image` and its values in `map_image_values`. `road_block`, `road_street` and
+so on, one per road shape, hold the USD file the artist swapped it for.
 """
 
 from dataclasses import fields
@@ -16,7 +17,7 @@ from dataclasses import fields
 import maya.api.OpenMaya as om
 
 from citylayout import Params
-from citylayout.roads import RoadParams
+from citylayout.roads import KIT_SHAPES, RoadParams
 
 NAME = "cityLayout"
 TYPE_ID = om.MTypeId(0x0007F001)  # 0x0 to 0x7FFFF: Autodesk's ids for local, unregistered nodes
@@ -52,7 +53,8 @@ class CityLayout(om.MPxNode):
         om.MPxNode.addAttribute(typed.create("ground", "ground", om.MFnData.kMesh))
         for name in ("map_values", "map_image_values"):
             om.MPxNode.addAttribute(typed.create(name, name, om.MFnData.kDoubleArray))
-        om.MPxNode.addAttribute(typed.create("map_image", "map_image", om.MFnData.kString))
+        for name in ("map_image", *(f"road_{shape}" for shape in KIT_SHAPES)):
+            om.MPxNode.addAttribute(typed.create(name, name, om.MFnData.kString))
         for name in ("map_origin_x", "map_origin_z", "map_cell"):
             om.MPxNode.addAttribute(numeric.create(name, name, om.MFnNumericData.kDouble, 0.0))
         for name in ("map_columns", "map_rows"):

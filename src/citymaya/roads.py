@@ -11,17 +11,22 @@ A stage set on the shape itself would be the shape's to save: mayaUSD asks where
 USD file next to the scene. So the stage is the value of an attribute of cityStreets, which Maya
 never saves, and the shape gets it through a connection.
 
+A shape the artist swapped has a second set of quarter turns, `swap_0` to `swap_3`, which show their
+file. Its path is on the city node, in `road_street` and so on.
+
 pxr and mayaUsd are imported inside the functions: importing mayaUsd before its plug-in is loaded
 crashes Maya.
 """
+
+from pathlib import Path
 
 import maya.api.OpenMaya as om
 from maya import cmds
 
 from citylayout.road_kit import kit
-from citylayout.roads import SHAPES, fit_roads, pieces
-from citymaya import draw
-from citymaya.rules import CityError
+from citylayout.roads import KIT_SHAPES, fit_roads, pieces
+from citymaya import assets, draw
+from citymaya.rules import CityError, road_fit_warnings
 
 STAGE = "mayaUsdProxyShape"
 NAME = "cityRoads"
@@ -54,6 +59,27 @@ def linked(city):
             "and press Create city"
         )
     return shape
+
+
+def swaps(city):
+    """{shape: the artist's USD file} of the swapped road shapes. Reads every one: live update's
+    cue."""
+    files = {shape: cmds.getAttr(f"{city}.road_{shape}") for shape in KIT_SHAPES}
+    return {shape: file for shape, file in files.items() if file}
+
+
+def swap(city, shape, asset):
+    """Shows a USD file in place of every piece of a road shape, as one undo step."""
+    assets.read(asset, reload=True)  # refuses one the city can't use
+    # The same file again may have changed: the next redraw measures it again.
+    prim = _stage(linked(city)).GetPrimAtPath(f"{ROOT}/{shape}")
+    prim.ClearCustomDataByKey("city:swap")
+    cmds.setAttr(f"{city}.road_{shape}", asset, type="string")
+
+
+def reset(city, shape):
+    """Shows the generated road shape again, as one undo step."""
+    cmds.setAttr(f"{city}.road_{shape}", "", type="string")
 
 
 def _plug(node, attribute):
@@ -95,16 +121,22 @@ def settle(shape):
     cmds.dgeval(f"{shape}.outStageData")
 
 
+def _add_turn(stage, path, quarter):
+    from pxr import UsdGeom
+
+    turn = UsdGeom.Xform.Define(stage, path)
+    turn.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble).Set(-90.0 * quarter)
+
+
 def _add_instancers(stage):
     """Each shape's instancer, picking from its mesh at four quarter turns. No mesh yet."""
     from pxr import Sdf, UsdGeom
 
-    for shape in ("block", "street", *SHAPES):
+    for shape in KIT_SHAPES:
         instancer = UsdGeom.PointInstancer.Define(stage, f"{ROOT}/{shape}")
         turned = [f"{ROOT}/{shape}/turn_{quarter}" for quarter in range(4)]
         for quarter, path in enumerate(turned):
-            turn = UsdGeom.Xform.Define(stage, path)
-            turn.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble).Set(-90.0 * quarter)
+            _add_turn(stage, path, quarter)
             mesh = UsdGeom.Mesh.Define(stage, f"{path}/Mesh").GetPrim()
             if quarter:
                 mesh.GetReferences().SetReferences([Sdf.Reference(primPath=f"{turned[0]}/Mesh")])
@@ -134,12 +166,72 @@ def _build(stage, params, roads):
         root.SetCustomDataByKey("city:kit", key)
 
 
-def show(shape, layout, params, roads):
-    """Puts every road piece of the layout on the shape's stage."""
+def _write_swap(stage, shape, asset):
+    """Writes the prims that show `asset` in place of a road shape, or removes them with none.
+    Reads the asset's file, so it runs only when the swap changes."""
+    from pxr import Sdf, Usd, Vt
+
+    from cityusd.placements import road_asset
+
+    prim, layer = stage.GetPrimAtPath(f"{ROOT}/{shape}"), stage.GetRootLayer()
+    size, error = None, ""
+    if asset:
+        try:
+            size = assets.read(asset, reload=True)
+        except CityError as refusal:
+            error = str(refusal)
+    scratch = Usd.Stage.CreateInMemory()
+    names = [f"swap_{quarter}" for quarter in range(4)]
+    if size:
+        for quarter, name in enumerate(names):
+            _add_turn(scratch, f"/{name}", quarter)
+            road_asset(scratch, f"/{name}/Asset", asset, assets.meters_per_unit())
+    file = Sdf.Reference(Path(asset).absolute().as_posix())
+    with Sdf.ChangeBlock():
+        for name in names:
+            path = f"{ROOT}/{shape}/{name}"
+            if size:
+                Sdf.CopySpec(scratch.GetRootLayer(), f"/{name}", layer, path)
+                layer.GetPrimAtPath(f"{path}/Asset").referenceList.Prepend(file)
+            elif layer.GetPrimAtPath(path):
+                del layer.GetPrimAtPath(f"{ROOT}/{shape}").nameChildren[name]
+    prim.SetCustomDataByKey("city:swapError", error)
+    prim.SetCustomDataByKey("city:swapExtent", Vt.DoubleArray(size.extent if size else ()))
+
+
+def _update_swaps(stage, swaps):
+    """Shows each swapped shape's file. Returns the shapes shown that way, and warnings."""
+    shown, warnings = set(), []
+    for shape in KIT_SHAPES:
+        prim, asset = stage.GetPrimAtPath(f"{ROOT}/{shape}"), swaps.get(shape, "")
+        key = repr((asset, assets.meters_per_unit())) if asset else ""
+        if (prim.GetCustomDataByKey("city:swap") or "") != key:
+            _write_swap(stage, shape, asset)
+            prim.SetCustomDataByKey("city:swap", key)
+        if not asset:
+            continue
+        error = prim.GetCustomDataByKey("city:swapError")
+        if error:
+            warnings.append(f"the generated {shape} is shown: {error}")
+            continue
+        shown.add(shape)
+        x0, x1, z0, z1, _ = prim.GetCustomDataByKey("city:swapExtent")
+        # From the layer: a shape out of use has no prims on the stage.
+        mesh = stage.GetRootLayer().GetAttributeAtPath(f"{prim.GetPath()}/turn_0/Mesh.extent")
+        low, high = mesh.default
+        wanted = (high[0] - low[0], high[2] - low[2])
+        warnings += road_fit_warnings(shape, Path(asset).name, (x1 - x0, z1 - z0), wanted)
+    return shown, warnings
+
+
+def show(shape, layout, params, roads, swaps):
+    """Puts every road piece of the layout on the shape's stage, with the artist's files in place
+    of the swapped shapes. Returns warnings."""
     from pxr import Gf, Sdf, UsdGeom, Vt
 
     stage = _stage(shape)
     _build(stage, params, roads)
+    swapped, warnings = _update_swaps(stage, swaps)
     places = {prim.GetName(): [] for prim in stage.GetPrimAtPath(ROOT).GetAllChildren()}
     for piece in pieces(layout, params):
         places[piece.shape].append(piece)
@@ -160,9 +252,11 @@ def show(shape, layout, params, roads):
                 quarters = [round((piece.turn - layout.angle) / 90) for piece in found]
                 centers = [to_grid.Transform(Gf.Vec3d(p.center[0], 0, p.center[1])) for p in found]
                 used = sorted(set(quarters))  # Maya logs a warning for each turn nothing uses
-                turned = [Sdf.Path(f"{ROOT}/{name}/turn_{quarter}") for quarter in used]
+                kind = "swap" if name in swapped else "turn"
+                turned = [Sdf.Path(f"{ROOT}/{name}/{kind}_{quarter}") for quarter in used]
                 if instancer.GetPrototypesRel().GetTargets() != turned:
                     instancer.GetPrototypesRel().SetTargets(turned)
                 indices = [used.index(quarter) for quarter in quarters]
                 instancer.GetProtoIndicesAttr().Set(Vt.IntArray(indices))
                 instancer.GetPositionsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(c) for c in centers]))
+    return warnings

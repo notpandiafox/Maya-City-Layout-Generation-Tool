@@ -18,6 +18,7 @@ from citymaya.rules import (
     paint_grid,
     paint_plane,
     paint_value,
+    road_fit_warnings,
     sample_image,
     sample_params,
     world_yaw,
@@ -226,3 +227,17 @@ def test_any_tilt_scale_or_shear_is_refused_by_name(index, change):
     matrix[index] += change
     with pytest.raises(CityError, match="hall1 is tilted, scaled or sheared"):
         world_yaw("hall1", matrix)
+
+
+@pytest.mark.parametrize("size", [(20.0, 6.0), (20.19, 5.95), (19.81, 6.05)])
+def test_a_road_asset_within_1_percent_of_its_shape_fits(size):
+    assert road_fit_warnings("street", "road.usd", size, (20.0, 6.0)) == []
+
+
+@pytest.mark.parametrize("size", [(20.21, 6.0), (19.79, 6.0), (20.0, 6.07), (20.0, 5.93), (0, 0)])
+def test_a_road_asset_over_1_percent_off_in_length_or_width_warns(size):
+    (warning,) = road_fit_warnings("street", "road.usd", size, (20.0, 6.0))
+    assert warning.startswith(
+        f"road.usd is {size[0]:.2f} x {size[1]:.2f}, but the generated street"
+    )
+    assert "street is 20.00 x 6.00" in warning

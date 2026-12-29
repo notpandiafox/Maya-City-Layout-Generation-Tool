@@ -189,6 +189,16 @@ def fit_warnings(name, size, target, tolerance, against):
     return warnings
 
 
+def road_fit_warnings(shape, name, size, wanted):
+    """A warning when a road shape's asset is over 1% off the generated shape's (length, width)."""
+    if all(abs(a - b) <= 0.01 * b for a, b in zip(size, wanted, strict=True)):
+        return []
+    return [
+        f"{name} is {size[0]:.2f} x {size[1]:.2f}, but the generated {shape} is {wanted[0]:.2f} x "
+        f"{wanted[1]:.2f}: it leaves a gap or an overlap"
+    ]
+
+
 def _side(o, u, v):
     """Which side of the line o to u the point v is: positive left, negative right, 0 on it."""
     return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])

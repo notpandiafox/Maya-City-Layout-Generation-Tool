@@ -25,6 +25,7 @@ omit = [
     "src/citymaya/node.py",
     "src/citymaya/scene.py",
     "src/citymaya/draw.py",
+    "src/citymaya/assets.py",
     "src/citymaya/roads.py",
     "src/citymaya/ui.py",
     "tools/regenerate.py",
