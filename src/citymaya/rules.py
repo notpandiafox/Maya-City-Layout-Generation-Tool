@@ -10,6 +10,11 @@ class CityError(Exception):
     """An action the tool refuses. The message says why, for the artist."""
 
 
+class Unseen(CityError):
+    """A refusal whose fix changes nothing the city reads, such as freeing a box's channel, so
+    live update retries it (spec req 4)."""
+
+
 def sample_params(start, end, count=200):
     """`count` curve parameters spread over [start, end): a closed curve's start isn't repeated."""
     return [start + (end - start) * k / count for k in range(count)]

@@ -8,7 +8,7 @@ from maya import cmds
 from citylayout.footprint import footprint
 from citylayout.geometry import point_in_polygon
 from citymaya import draw
-from citymaya.rules import CityError, leaves, lot_frame, world_yaw
+from citymaya.rules import CityError, Unseen, leaves, lot_frame, world_yaw
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ def copies(stands):
     for path in found:
         for attribute in _joins(path, stands):
             if draw.plug(path, attribute).isFreeToChange() != om.MPlug.kFreeToChange:
-                raise CityError(
+                raise Unseen(
                     f"{path.split('|')[-1]} can't join the city: its {attribute} is locked or "
                     "connected: free it"
                 )

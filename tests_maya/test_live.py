@@ -159,3 +159,38 @@ def test_an_unexpected_error_is_one_warning_naming_the_city(city, warnings, monk
         cmds.setAttr(f"{city}.seed", seed)
         live.tick()
     assert warnings == [f"{city}: the update failed (RuntimeError: Maya said no)"]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Live update's clock, moved by hand: [seconds]."""
+    now = [1000.0]
+    monkeypatch.setattr(live, "_clock", lambda: now[0])
+    return now
+
+
+def test_a_city_stopped_by_a_box_redraws_once_the_box_is_freed(city, warnings, clock):
+    box = sorted(draw.boxes(city).values())[-1]
+    cmds.setAttr(f"{box}.visibility", lock=True)
+    before = layout(city)
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    live.tick()
+    assert len(warnings) == 1 and "visibility is locked" in warnings[0]
+    cmds.setAttr(f"{box}.visibility", lock=False)  # dirties nothing on the city
+    clock[0] += 0.5
+    live.tick()
+    assert_drawn(city, before)  # not yet: once a second
+    clock[0] += 0.6
+    live.tick()
+    assert_drawn(city, layout(city))
+    assert len(warnings) == 1
+
+
+def test_a_city_stopped_by_a_box_warns_once_while_it_retries(city, warnings, clock):
+    box = sorted(draw.boxes(city).values())[-1]
+    cmds.setAttr(f"{box}.visibility", lock=True)
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    for _ in range(3):
+        live.tick()
+        clock[0] += 1.1
+    assert len(warnings) == 1

@@ -11,7 +11,7 @@ from maya import cmds
 
 from citylayout.geometry import ground_faces
 from citymaya import undo
-from citymaya.rules import CityError, box_transform, paint_plane
+from citymaya.rules import CityError, Unseen, box_transform, paint_plane
 
 
 def plug(node, name):
@@ -155,7 +155,7 @@ def ready(city, layout):
         for attribute in attributes:
             if _pinned(fn.findPlug(attribute, False)):
                 name = node.split("|")[-1]
-                raise CityError(f"{name}'s {attribute} is locked or connected: free it")
+                raise Unseen(f"{name}'s {attribute} is locked or connected: free it")
     return streets, have, cube, missing, copies
 
 

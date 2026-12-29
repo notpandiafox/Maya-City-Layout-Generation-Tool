@@ -6,20 +6,25 @@ changed from a timer show, while boxes changed before a viewport draw don't. A d
 fires only when a clean plug turns dirty; the redraw reads every input, which cleans them again.
 """
 
+import time
+
 import maya.api.OpenMaya as om
 from maya import cmds
 
 from citymaya import placed, placements, scene
 from citymaya.node import NAME
-from citymaya.rules import CityError
+from citymaya.rules import CityError, Unseen
 
 STAGE = "mayaUsdProxyShape"
 PERIOD = 0.03  # seconds between timer checks
+RETRY = 1.0  # seconds between retries of a city stopped by an Unseen refusal
 
 _callbacks = []  # the plug-in's own callback ids, removed by stop()
 _watched = {}  # MObjectHandle hash code: (handle, its callback ids), one per city node
 _pending = set()  # hash codes of cities waiting for a redraw
 _warned = {}  # hash code: the last warning shown for that city
+_retry = {}  # hash code: when to redraw that city again, its fix being Unseen
+_clock = time.monotonic
 
 
 def _watch(node, *_):
@@ -40,6 +45,7 @@ def _forget(key):
     om.MMessage.removeCallbacks(ids)
     _pending.discard(key)
     _warned.pop(key, None)
+    _retry.pop(key, None)
 
 
 def _added(node, *_):
@@ -64,8 +70,12 @@ def _opened(*_):
 
 
 def _redraw(city, key):
+    _retry.pop(key, None)
     try:
         message = "; ".join(scene.redraw(city))
+    except Unseen as error:
+        message = str(error)
+        _retry[key] = _clock() + RETRY
     except CityError as error:
         message = str(error)
     except Exception as error:  # the timer's only boundary: a traceback here would repeat
@@ -76,7 +86,9 @@ def _redraw(city, key):
 
 
 def tick(*_):
-    """Redraws every city whose inputs changed since the last tick. Maya's timer calls this."""
+    """Redraws every city whose inputs changed since the last tick, or whose retry is due. Maya's
+    timer calls this."""
+    _pending.update(key for key, due in _retry.items() if due <= _clock())
     while _pending:
         key = _pending.pop()
         handle, _ = _watched[key]
