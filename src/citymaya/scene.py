@@ -75,9 +75,12 @@ def params(city):
 
 
 def _paint(city):
-    """Map values from the paint ground's colors, vertex by vertex; [] with no paint ground."""
+    """Map values from the paint ground's colors, vertex by vertex; [] with no paint ground.
+    Refuses a deleted one: the paint lives on it, so only undo brings it back (spec req 4)."""
     plug = draw.plug(city, "ground")
     if not plug.isDestination:
+        if cmds.attributeQuery("has_ground", node=city, exists=True):
+            raise CityError("the city's paint ground was deleted: undo the delete")
         return []
     plug.asMObject()  # reading the plug cleans it: live update's cue
     shape = cmds.listConnections(f"{city}.ground", destination=False, shapes=True)[0]
@@ -86,7 +89,7 @@ def _paint(city):
     if len(colors) != grid:
         raise CityError(
             f"the paint ground's mesh was changed ({len(colors)} vertices, the map grid has "
-            f"{grid}): undo that edit, or delete the paint ground and press Paint ground again"
+            f"{grid}): undo that edit"
         )
     return [paint_value(None if c.r < 0 else (c.r, c.g, c.b)) for c in colors]
 
@@ -335,6 +338,8 @@ def paint_ground(city):
         shape = draw.paint_ground(grid)
         _store_grid(city, grid)
         cmds.connectAttr(f"{shape}.outMesh", f"{city}.ground")
+        if not cmds.attributeQuery("has_ground", node=city, exists=True):  # after a deleted one
+            cmds.addAttr(city, longName="has_ground", attributeType="message")  # undo takes it
     return cmds.listRelatives(shape, parent=True, fullPath=True)[0]
 
 

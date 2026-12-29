@@ -107,23 +107,44 @@ def test_repainting_grey_and_undoing_a_stroke_bring_the_city_back(city, ground):
     assert_drawn(city, plain)
 
 
-def test_deleting_or_undoing_the_paint_ground_clears_the_map(city):
+def test_deleting_the_paint_ground_is_refused_and_keeps_the_paint(city):
     plain = layout(city)
     ground = scene.paint_ground(city)
     live.tick()
     _paint(city, ground, (90.0, 30.0), 30, (1, 1, 1))
+    painted, drawn = scene.painted_map(city), layout(city)
     cmds.delete(ground)
+    with pytest.raises(CityError, match="the city's paint ground was deleted: undo the delete"):
+        scene.redraw(city)
     live.tick()
-    assert scene.painted_map(city) is None
-    assert_drawn(city, plain)
+    assert scene.painted_map(city) == painted
+    assert_drawn(city, drawn)
     cmds.undo()  # the ground is back, painted
     live.tick()
-    assert scene.painted_map(city) is not None
+    assert scene.painted_map(city) == painted
     cmds.undo(), cmds.undo()  # the stroke, then Paint ground itself
     live.tick()
     assert scene.painted_map(city) is None
     assert not cmds.objExists(ground)
+    assert scene.redraw(city) == []
     assert_drawn(city, plain)
+
+
+def test_paint_ground_again_after_a_delete_starts_unpainted(city, ground):
+    plain = layout(city)
+    _paint(city, ground, (90.0, 30.0), 30, (1, 1, 1))
+    cmds.delete(ground)
+    scene.paint_ground(city)
+    live.tick()
+    assert scene.redraw(city) == []
+    assert_drawn(city, plain)
+
+
+def test_a_paint_ground_moved_by_its_own_channels_is_refused(city, ground):
+    cmds.setAttr(f"{ground}.translate", lock=False)
+    cmds.move(50, 0, 0, ground, relative=True)
+    with pytest.raises(CityError, match="cityGround was moved or parented: undo that"):
+        scene.redraw(city)
 
 
 def test_the_map_is_stored_on_the_city_and_survives_save_and_reopen(city, ground, tmp_path):
@@ -163,7 +184,7 @@ def test_a_reshaped_paint_ground_is_refused_until_undone(city, ground, image):
     with pytest.raises(
         CityError,
         match=r"the paint ground's mesh was changed \(\d+ vertices, the map grid has \d+\): undo "
-        r"that edit, or delete the paint ground and press Paint ground again",
+        r"that edit$",
     ):
         scene.redraw(city)
     cmds.undo()

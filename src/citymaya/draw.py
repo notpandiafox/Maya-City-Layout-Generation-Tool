@@ -156,7 +156,8 @@ def _unmoved(city, streets):
     for node in groups:
         _check_unmoved(node, _IDENTITY)
     for ground in cmds.listConnections(f"{city}.ground", destination=False) or []:
-        _check_unmoved(ground, cmds.getAttr(f"{ground}.matrix"))  # it floats over the streets
+        floats = om.MDistance.uiToInternal(cmds.getAttr(f"{city}.map_cell") / 5)  # as paint_ground
+        _check_unmoved(ground, (*_IDENTITY[:13], floats, *_IDENTITY[14:]))
 
 
 def _check_unmoved(node, own):
