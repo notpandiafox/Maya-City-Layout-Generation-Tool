@@ -35,7 +35,7 @@ def regenerate(scene_path, folder):
     layout = scene.layout(city)
     meters_per_unit = om.MDistance(1.0, om.MDistance.uiUnit()).asMeters()
     placements = read_placements(folder)
-    write_layout(folder, layout, scene.params(city), placements, meters_per_unit)
+    write_layout(folder, layout, scene.params(city), placements, meters_per_unit, scene.roads(city))
 
 
 def main(argv):

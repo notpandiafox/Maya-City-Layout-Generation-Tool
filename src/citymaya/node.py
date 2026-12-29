@@ -16,6 +16,7 @@ from dataclasses import fields
 import maya.api.OpenMaya as om
 
 from citylayout import Params
+from citylayout.roads import RoadParams
 
 NAME = "cityLayout"
 TYPE_ID = om.MTypeId(0x0007F001)  # 0x0 to 0x7FFFF: Autodesk's ids for local, unregistered nodes
@@ -23,8 +24,13 @@ EXTRA = {"fit_tolerance": 0.25, "grid_angle": 0.0}  # the tool's settings beyond
 
 
 def settings():
-    """Every setting's name and default: the generator's Params fields, then the tool's own."""
-    return {f.name: getattr(Params(), f.name) for f in fields(Params)} | EXTRA
+    """Every setting's name and default: the generator's Params fields, the tool's own, then the
+    road settings."""
+    return (
+        {f.name: getattr(Params(), f.name) for f in fields(Params)}
+        | EXTRA
+        | {f.name: getattr(RoadParams(), f.name) for f in fields(RoadParams)}
+    )
 
 
 class CityLayout(om.MPxNode):

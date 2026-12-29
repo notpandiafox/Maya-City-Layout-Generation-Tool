@@ -137,6 +137,13 @@ def test_the_cpp_node_has_the_python_nodes_inputs_then_its_outputs(python_node):
     assert defaults == python_node[2]
 
 
+def test_a_road_setting_doesnt_compute_the_layout_again(city):
+    for name, again in (("curb_height", False), ("corner_radius", False), ("gap", True)):
+        assert cmds.getAttr(f"{city}.ok")
+        cmds.setAttr(f"{city}.{name}", 0.05)
+        assert cmds.isDirty(f"{city}.blocks", datablock=True) is again, name
+
+
 def test_the_outputs_are_never_saved():
     node = cmds.createNode("cityLayout")
     for name in OUTPUTS:

@@ -11,6 +11,7 @@ from citylayout import Box, Layout, LayoutError, Lot, PaintedMap, Params, genera
 from citylayout.footprint import covered, footprint
 from citylayout.geometry import area_centroid, parse_outline, point_in_polygon
 from citylayout.model import check_params
+from citylayout.roads import RoadParams, check_roads
 from citymaya import draw
 from citymaya.rules import (
     CityError,
@@ -84,6 +85,14 @@ def centers(city):
 def params(city):
     """The node's settings, as the generator's Params."""
     return Params(**{f.name: cmds.getAttr(f"{city}.{f.name}") for f in fields(Params)})
+
+
+def roads(city):
+    """The node's road settings. Refuses a bad one."""
+    found = RoadParams(**{f.name: cmds.getAttr(f"{city}.{f.name}") for f in fields(RoadParams)})
+    with _refused():
+        check_roads(found)
+    return found
 
 
 def _plug(city, name):
@@ -272,6 +281,7 @@ def redraw(city):
     """
     map_values = _map_values(city)
     layout = _layout(city, map_values)
+    roads(city)  # refuses a bad one, and reading them cleans them: live update's cue
     stands = placed(city)
     copies = _copies(stands)
     lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))

@@ -15,8 +15,9 @@
 
 ### Settings
 The city node has one attribute per `Params` field (same names and defaults as the generator),
-plus `fit_tolerance` and `grid_angle`. Editing one updates the city. They are saved with the
-scene. Create city sets `grid_angle` to the angle the generator picks; after that only
+plus `fit_tolerance`, `grid_angle` and the five road settings of
+[the road meshes spec](../road-meshes/spec.md). Editing one updates the city. They are saved with
+the scene. Create city sets `grid_angle` to the angle the generator picks; after that only
 **Refit grid** or the artist changes it, so curve edits never turn the grid.
 The city node's inputs are connected, not copied: the curve's world-space shape and each
 center's position. The painted map is stored on the node as a grid of values, rewritten when

@@ -44,7 +44,7 @@ def city(tmp_path):
 
 
 def _export(folder, city, layout, *placements):
-    write_city(folder, layout, scene.params(city), placements)
+    write_city(folder, layout, scene.params(city), placements, roads=scene.roads(city))
 
 
 def _on(lot, name="tower", **changes):
@@ -98,6 +98,31 @@ def test_the_regenerated_layers_are_what_the_scene_gives(city, tmp_path):
     assert regenerate.main([saved, str(tmp_path / "b")]) == 0
     for name in ("layout.usda", "streets.usda"):
         assert (tmp_path / "b" / name).read_bytes() == (tmp_path / "a" / name).read_bytes()
+
+
+def test_the_regenerated_streets_have_the_scenes_road_settings(city, tmp_path):
+    city, path, before, _ = city
+    for folder in ("a", "b"):
+        _export(tmp_path / folder, city, before)
+    old = (tmp_path / "b" / "streets.usda").read_bytes()
+    saved = _set_and_save(city, path, curb_height=0.25, corner_radius=0.0)
+    _export(tmp_path / "a", city, before)  # what Export USD would write now
+    assert regenerate.main([saved, str(tmp_path / "b")]) == 0
+    a, b = (
+        {file.name: file.read_bytes() for file in (tmp_path / folder).iterdir()}
+        for folder in ("a", "b")
+    )
+    assert a == b and b["streets.usda"] != old
+
+
+def test_a_bad_road_setting_exits_with_1_names_it_and_changes_no_file(city, tmp_path, capsys):
+    city, path, before, _ = city
+    _export(tmp_path / "usd", city, before)
+    files = {p.name: p.read_bytes() for p in (tmp_path / "usd").iterdir()}
+    saved = _set_and_save(city, path, crown_height=-1.0)
+    assert regenerate.main([saved, str(tmp_path / "usd")]) == 1
+    assert {p.name: p.read_bytes() for p in (tmp_path / "usd").iterdir()} == files
+    assert "crown_height must be" in capsys.readouterr().err
 
 
 def test_a_lost_lot_exits_with_1_names_it_and_changes_no_file(city, tmp_path, capsys):

@@ -8,6 +8,7 @@ import pytest
 from maya import cmds
 
 from citylayout import Params
+from citylayout.roads import RoadParams
 
 ROOT = Path(__file__).resolve().parent.parent
 EXTRA = {"fit_tolerance": 0.25, "grid_angle": 0.0}  # the node's settings beyond Params
@@ -27,6 +28,7 @@ def test_the_plugin_is_found_by_name_through_the_module_file():
 def test_the_city_node_has_one_attribute_per_setting_with_its_default():
     node = cmds.createNode("cityLayout")
     expected = {f.name: getattr(Params(), f.name) for f in fields(Params)} | EXTRA
+    expected |= {f.name: getattr(RoadParams(), f.name) for f in fields(RoadParams)}
     assert {name: cmds.getAttr(f"{node}.{name}") for name in expected} == pytest.approx(expected)
     for name, value in expected.items():
         kind = "long" if isinstance(value, int) else "double"
@@ -36,7 +38,13 @@ def test_the_city_node_has_one_attribute_per_setting_with_its_default():
 @pytest.mark.parametrize("kind", ["mayaAscii", "mayaBinary"])
 def test_settings_survive_save_and_reopen(tmp_path, kind):
     node = cmds.createNode("cityLayout", name="city")
-    changed = {"block_size": 33.5, "lots_per_side": 3, "seed": 42, "grid_angle": 12.5}
+    changed = {
+        "block_size": 33.5,
+        "lots_per_side": 3,
+        "seed": 42,
+        "grid_angle": 12.5,
+        "curb_height": 0.2,
+    }
     for name, value in changed.items():
         cmds.setAttr(f"{node}.{name}", value)
     path = tmp_path / ("city.ma" if kind == "mayaAscii" else "city.mb")

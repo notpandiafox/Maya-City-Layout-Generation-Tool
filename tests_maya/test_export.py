@@ -91,6 +91,23 @@ def test_the_export_opens_and_matches_the_scene(city, tmp_path):
     assert list(boxes.GetInvisibleIdsAttr().Get()) == sorted(box_id(i) for i in hidden)
 
 
+def test_the_export_has_the_citys_road_settings(city, tmp_path):
+    cmds.setAttr(f"{city}.curb_height", 0.25)
+    cmds.setAttr(f"{city}.sidewalk_width", 2.0)
+    export.export(city, tmp_path / "out")
+    stage = _open(tmp_path / "out")
+    settings = stage.GetPrimAtPath("/City/Streets").GetCustomDataByKey("city:roads")
+    assert settings == {
+        "sidewalk_width": 2.0,
+        "curb_height": 0.25,
+        "corner_radius": 1.5,
+        "gutter_width": 0.3,
+        "crown_height": 0.1,
+    }
+    block = UsdGeom.Mesh(stage.GetPrimAtPath("/City/Streets/Kit/block/Mesh"))
+    assert min(y for _, y, _ in block.GetPointsAttr().Get()) == pytest.approx(-0.25)
+
+
 def _regroup(city, **moved):
     """Puts the free tower under a group moved this way. Returns the tower's new path."""
     (free,) = [p for p in placements.find(city) if not cmds.getAttr(f"{p}.lotIds")]
@@ -160,6 +177,16 @@ def test_the_button_refuses_a_lost_lot_before_asking_for_a_folder(city, monkeypa
     dict(ui.BUTTONS)["Export USD"]()
     assert asked == []
     assert len(shown) == 1 and "hall" in shown[0]
+
+
+def test_the_button_refuses_a_bad_road_setting_before_asking_for_a_folder(city, monkeypatch):
+    shown, asked = [], []
+    monkeypatch.setattr(ui.cmds, "warning", shown.append)
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **options: asked.append(options))
+    cmds.setAttr(f"{city}.gutter_width", -1.0)
+    dict(ui.BUTTONS)["Export USD"]()
+    assert asked == []
+    assert len(shown) == 1 and "gutter_width must be" in shown[0]
 
 
 @pytest.mark.parametrize(

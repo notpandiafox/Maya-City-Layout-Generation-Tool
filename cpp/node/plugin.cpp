@@ -45,14 +45,18 @@ struct Setting {
     bool integer;
 };
 
-// node.settings(): the Params fields, then the tool's own, in the Python node's order.
+// node.settings(), in its order: the Params fields, the tool's own, then the road settings. Those
+// change no lot or box, so Python reads them and this node only holds them.
 const Setting SETTINGS[] = {
     {"block_size", 20.0, false},   {"street_width", 6.0, false},   {"lots_per_side", 2, true},
     {"gap", 1.0, false},           {"min_height", 3.0, false},     {"max_height", 60.0, false},
     {"falloff_radius", 80.0, false}, {"min_density", 0.35, false}, {"height_jitter", 0.2, false},
     {"seed", 0, true},             {"fit_tolerance", 0.25, false}, {"grid_angle", 0.0, false},
+    {"sidewalk_width", 1.0, false}, {"curb_height", 0.15, false},  {"corner_radius", 1.5, false},
+    {"gutter_width", 0.3, false},  {"crown_height", 0.1, false},
 };
 constexpr int SETTING_COUNT = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
+constexpr int FIT_TOLERANCE = 10, GRID_ANGLE = 11;  // indexes into SETTINGS
 constexpr int SAMPLES = 200;  // rules.sample_params
 
 class CityLayoutNode : public MPxNode {
@@ -171,8 +175,8 @@ MStatus CityLayoutNode::initialize() {
 
     std::vector<MObject> inputs = {outline, centers, center[0], center[1], center[2],
                                    map_origin_x, map_origin_z, map_cell, map_columns, map_values};
-    for (int i = 0; i < SETTING_COUNT; ++i) {
-        if (std::string(SETTINGS[i].name) != "fit_tolerance") {  // used by the tool, not generate()
+    for (int i = 0; i <= GRID_ANGLE; ++i) {
+        if (i != FIT_TOLERANCE) {  // used by the tool, not generate(), like all past GRID_ANGLE
             inputs.push_back(settings[i]);
         }
     }
@@ -269,7 +273,7 @@ MStatus CityLayoutNode::compute(const MPlug& plug, MDataBlock& block) {
         params.min_density = setting(7).asDouble();
         params.height_jitter = setting(8).asDouble();
         params.seed = setting(9).asInt();
-        double turn = setting(11).asDouble();
+        double turn = setting(GRID_ANGLE).asDouble();
 
         std::optional<citylayout::PaintedMap> painted;  // scene.painted_map
         std::vector<double> values = doubles(block.inputValue(map_values));

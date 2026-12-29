@@ -4,11 +4,14 @@ Maya runs live.tick on a timer, also during a drag (checked in the GUI with a re
 Without a GUI Maya runs no timers, so these tests call tick() where the timer would.
 """
 
+from dataclasses import fields
+
 import pytest
 from drawn import assert_drawn, grid_angle, layout
 from maya import cmds
 
 from citylayout import Params
+from citylayout.roads import RoadParams
 from citymaya import draw, live, scene
 
 
@@ -56,6 +59,33 @@ def test_changing_a_setting_redraws_the_city(city):
     cmds.setAttr(f"{city}.block_size", 30.0)
     live.tick()
     assert_drawn(city, layout(city, Params(seed=9, block_size=30.0)))
+
+
+@pytest.mark.parametrize("name", [field.name for field in fields(RoadParams)])
+def test_changing_a_road_setting_redraws_the_city_and_moves_no_lot_or_box(city, name, monkeypatch):
+    before, redrawn, real = layout(city), [], scene.redraw
+    monkeypatch.setattr(scene, "redraw", lambda city: redrawn.append(city) or real(city))
+    for times, value in enumerate((0.05, 0.07), start=1):  # each edit, not only the first
+        cmds.setAttr(f"{city}.{name}", value)
+        live.tick()
+        assert redrawn == [city] * times
+    assert getattr(scene.roads(city), name) == 0.07
+    assert layout(city) == before
+    assert_drawn(city, before)
+
+
+def test_a_bad_road_setting_warns_once_keeps_the_city_and_recovers(city, warnings):
+    good = layout(city)
+    cmds.setAttr(f"{city}.curb_height", -1.0)
+    live.tick()
+    cmds.move(30, 0, 0, _center(city), absolute=True)
+    live.tick()
+    assert len(warnings) == 1 and "curb_height must be" in warnings[0]
+    assert_drawn(city, good)
+    cmds.setAttr(f"{city}.curb_height", 0.2)
+    live.tick()
+    assert_drawn(city, layout(city))
+    assert layout(city) != good and len(warnings) == 1
 
 
 def test_a_tick_with_nothing_changed_draws_nothing(city, monkeypatch):
