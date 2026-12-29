@@ -206,3 +206,23 @@ def test_an_unexpected_error_is_one_warning_naming_the_city(city, warnings, monk
         cmds.setAttr(f"{city}.seed", seed)
         live.tick()
     assert warnings == [f"{city}: the update failed (RuntimeError: Maya said no)"]
+
+
+def test_an_update_never_reads_a_long_array_through_getattr(city, monkeypatch):
+    """cmds.getAttr takes about 2 ms for a benchmark city's map, and an update reads it often."""
+    scene.paint_ground(city)
+    grid = cmds.getAttr(f"{city}.map_columns") * cmds.getAttr(f"{city}.map_rows")
+    cmds.setAttr(f"{city}.map_image_values", [0.25] * grid, type="doubleArray")
+    slow, read = [], cmds.getAttr
+
+    def get_attr(plug, **flags):
+        value = read(plug, **flags)
+        if isinstance(value, list) and len(value) > 16 and isinstance(value[0], float):
+            slow.append(plug.split(".")[-1])  # over 16: a matrix is fine
+        return value
+
+    monkeypatch.setattr(cmds, "getAttr", get_attr)
+    live.tick()
+    monkeypatch.undo()
+    assert slow == []
+    assert set(cmds.getAttr(f"{city}.map_values")) == {0.25}  # the update did run
