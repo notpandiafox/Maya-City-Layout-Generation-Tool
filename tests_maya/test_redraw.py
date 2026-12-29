@@ -1,12 +1,12 @@
 """M3: redrawing an existing city, bad input, Refit grid."""
 
 import pytest
-from drawn import assert_drawn, grid_angle, layout
+from drawn import assert_drawn, grid_angle, layout, usda
 from maya import cmds
 from maya.api import OpenMaya as om
 
 from citylayout import Params, generate
-from citymaya import draw, live, scene
+from citymaya import draw, live, placements, scene
 from citymaya.rules import CityError
 
 
@@ -253,3 +253,50 @@ def test_a_pinned_box_channel_is_refused_by_name_before_any_box_changes(city, pi
     with pytest.raises(CityError, match=f"{name}'s {channel} is locked or connected"):
         scene.redraw(city)
     assert _state(city) == good
+
+
+@pytest.fixture
+def groups(city, tmp_path):
+    """The city's groups and its paint ground, each made: {name: node}."""
+    size = 1 if cmds.currentUnit(query=True, linear=True) == "m" else 0.01
+    placements.place(city, usda(tmp_path / "hall.usda", (6.0, 6.0, 10.0), size))
+    scene.paint_ground(city)
+    scene.redraw(city)
+    return {name: cmds.ls(name, long=True)[0] for name in GROUPS}
+
+
+GROUPS = ("cityBoxes", "cityStreets", "cityPlacements", "cityGround")
+WHOLE = (
+    *("translate", "rotate", "scale", "shear", "rotateAxis", "rotatePivot", "scalePivot"),
+    *("rotatePivotTranslate", "scalePivotTranslate", "offsetParentMatrix", "inheritsTransform"),
+)
+
+
+def test_the_citys_groups_lock_their_whole_transform(groups):
+    for name, node in groups.items():
+        unlocked = [a for a in WHOLE if not cmds.getAttr(f"{node}.{a}", lock=True)]
+        assert unlocked == [], name
+
+
+@pytest.mark.parametrize("name", GROUPS)
+def test_a_group_moved_by_its_offset_matrix_stops_the_city_by_name(city, groups, name):
+    node = groups[name]
+    cmds.setAttr(f"{node}.offsetParentMatrix", lock=False)
+    moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1]
+    cmds.setAttr(f"{node}.offsetParentMatrix", moved, type="matrix")
+    good = _state(city)
+    cmds.setAttr(f"{city}.block_size", 30.0)
+    with pytest.raises(CityError, match=f"{name} was moved or parented: undo that"):
+        scene.redraw(city)
+    assert _state(city) == good
+
+
+@pytest.mark.parametrize("name", GROUPS)
+def test_a_group_parented_under_a_moved_one_stops_the_city_by_name(city, groups, name):
+    holder = cmds.createNode("transform", name="holder")
+    cmds.setAttr(f"{holder}.translateX", 50)
+    cmds.parent(groups[name], holder)
+    with pytest.raises(CityError, match=f"{name} was moved or parented: undo that"):
+        scene.redraw(city)
+    cmds.undo()
+    scene.redraw(city)

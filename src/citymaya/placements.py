@@ -72,13 +72,6 @@ def refresh(city):
     return warnings
 
 
-# Everything that places a transform under its parent.
-_WHOLE_TRANSFORM = (
-    *("translate", "rotate", "scale", "shear", "rotateAxis", "rotatePivot", "scalePivot"),
-    *("rotatePivotTranslate", "scalePivotTranslate", "offsetParentMatrix", "inheritsTransform"),
-)
-
-
 def _group(city):
     linked = cmds.listConnections(f"{city}.placement_group", destination=False)
     if linked:
@@ -93,7 +86,7 @@ def _frame(city, name, place):
     """A lot frame for placement `name`, at `place` (x, z, grid angle). Returns its long path."""
     frame = cmds.createNode("transform", name=f"{name}Frame", parent=_group(city))
     draw.stand(frame, place)
-    draw.lock(frame, _WHOLE_TRANSFORM)
+    draw.lock(frame)
     return cmds.ls(frame, long=True)[0]
 
 
@@ -130,7 +123,7 @@ def _new(city, asset, size, place, lot_ids):
     draw.lock(placement, ("scale", "shear", "rotateX", "rotateZ"))
     units = cmds.createNode("transform", name=f"{name}Units", parent=placement)
     _set_size(placement, units, size)
-    draw.lock(units, _WHOLE_TRANSFORM)
+    draw.lock(units)
     shape = cmds.createNode("mayaUsdProxyShape", name=f"{name}Shape", parent=units)
     cmds.setAttr(f"{shape}.filePath", asset, type="string")
     cmds.connectAttr("time1.outTime", f"{shape}.time")

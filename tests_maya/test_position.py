@@ -72,11 +72,6 @@ def _under(**moved):
     return edit
 
 
-def _group_above(hall):
-    group = cmds.group("cityPlacements")
-    cmds.xform(group, translation=(30, 0, 5), rotation=(0, 50, 0))
-
-
 @pytest.mark.parametrize(
     "edit",
     [
@@ -84,9 +79,9 @@ def _group_above(hall):
         _set("rotateAxisY", 50),
         _offset((0, 50, 0)),
         _under(translation=(30, 0, 5), rotation=(0, 50, 0)),
-        _group_above,
     ],
-    ids=["pivot", "rotate axis", "offset matrix", "reparented", "group above"],
+    # A group above cityPlacements stops the city instead (M25, test_redraw.py).
+    ids=["pivot", "rotate axis", "offset matrix", "reparented"],
 )
 def test_a_footprint_is_where_the_asset_shows_however_it_was_moved(city, hall, warnings, edit):
     before = _hidden(city)

@@ -29,8 +29,16 @@ def _show(node, visible):
     om.MFnDagNode(_path(node)).findPlug("visibility", False).setBool(visible)
 
 
-def lock(node, attributes=("translate", "rotate", "scale", "shear")):
-    """Locks a node's attributes, its transform's by default."""
+# Everything that places a transform under its parent.
+WHOLE_TRANSFORM = (
+    *("translate", "rotate", "scale", "shear", "rotateAxis", "rotatePivot", "scalePivot"),
+    *("rotatePivotTranslate", "scalePivotTranslate", "offsetParentMatrix", "inheritsTransform"),
+)
+_IDENTITY = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+
+
+def lock(node, attributes=WHOLE_TRANSFORM):
+    """Locks a node's attributes, its whole transform by default."""
     for attribute in attributes:
         cmds.setAttr(f"{node}.{attribute}", lock=True)
 
@@ -140,11 +148,30 @@ def _pinned(plug):
     return not free or any(p.isDestination for p in driven)
 
 
+def _unmoved(city, streets):
+    """Refuses a group of the city's, or its paint ground, that something above it or its own
+    unlocked channels moved: what it holds would stand away from the layout (spec req 13)."""
+    groups = [_linked(city, "boxes"), streets]
+    groups += cmds.listConnections(f"{city}.placement_group", destination=False) or []
+    for node in groups:
+        _check_unmoved(node, _IDENTITY)
+    for ground in cmds.listConnections(f"{city}.ground", destination=False) or []:
+        _check_unmoved(ground, cmds.getAttr(f"{ground}.matrix"))  # it floats over the streets
+
+
+def _check_unmoved(node, own):
+    if any(
+        abs(a - b) > 1e-9 for a, b in zip(cmds.getAttr(f"{node}.worldMatrix[0]"), own, strict=True)
+    ):
+        raise Unseen(f"{node.split('|')[-1]} was moved or parented: undo that")
+
+
 def ready(city, layout):
     """What update() draws a layout with: (street ground, {lot id: box node}, the cube, lot ids
     with no box yet, copied boxes). Refuses, before anything changes, what update() couldn't draw
     with."""
     streets, (have, cube, copies) = _linked(city, "streets"), _drawn(city)
+    _unmoved(city, streets)
     missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
     if missing and not cube:
         raise CityError(f"the city's {_DRAWN['cube']} was deleted: undo the delete")
