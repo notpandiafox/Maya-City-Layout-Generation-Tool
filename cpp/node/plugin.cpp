@@ -135,6 +135,9 @@ MStatus CityLayoutNode::initialize() {
     MObject matrices = matrix.create("placement_matrices", "placement_matrices");
     matrix.setArray(true);
     addAttribute(matrices);
+    MObject files = typed.create("placement_files", "placement_files", MFnData::kString);
+    typed.setArray(true);
+    addAttribute(files);
 
     auto output = [](MObject attribute, MFnAttribute&& fn) {
         fn.setStorable(false);

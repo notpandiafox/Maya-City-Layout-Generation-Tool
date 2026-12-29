@@ -1,5 +1,7 @@
 """M7: Swap, place, remove. A placement is a transform holding an asset at true size, scale 1."""
 
+from pathlib import Path
+
 import pytest
 from drawn import assert_drawn, layout, usda, where
 from maya import cmds
@@ -104,7 +106,7 @@ def test_swapping_several_boxes_puts_each_asset_on_its_lot_and_hides_the_boxes(c
     by_id = {box.lot_id: box for box in drawn.boxes}
     assert [cmds.getAttr(f"{p}.lotIds") for p in made] == [[i] for i in lot_ids]
     for placement, lot_id in zip(made, lot_ids, strict=True):
-        assert cmds.getAttr(f"{placement}.asset") == tower
+        assert Path(cmds.getAttr(f"{placement}.asset")) == Path(tower)
         assert cmds.getAttr(f"{placement}.locked") is False
         x, z = by_id[lot_id].center
         assert where(placement) == pytest.approx((x, 0, z, -drawn.angle))

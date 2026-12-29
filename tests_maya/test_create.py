@@ -1,5 +1,7 @@
 """M2: Create city, Add center and the window's actions."""
 
+from pathlib import Path
+
 import pytest
 from drawn import png, usda
 from maya import cmds
@@ -200,7 +202,7 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     assert swaps == [{"one_building": False}, {"one_building": True}]
     actions["Place"]()
     (placed,) = placements.find(city)
-    assert cmds.getAttr(f"{placed}.asset") == asset
+    assert Path(cmds.getAttr(f"{placed}.asset")) == Path(asset)
     actions["Lock / Unlock"]()  # Place left its locked placement selected
     assert cmds.getAttr(f"{placed}.locked") is False
     cmds.select(clear=True)

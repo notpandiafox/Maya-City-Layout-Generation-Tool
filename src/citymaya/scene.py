@@ -260,6 +260,7 @@ def redraw(city):
     layout = _layout(city, map_values)
     stands = placed.read(city)
     copies = placed.copies(stands)
+    relinked = placed.relinks(stands)
     lost = lost_lots([(p.name, p.lot_ids) for p in stands if not p.locked], _ids(layout))
     if lost:
         named = "; ".join(f"{name} on {', '.join(lot_ids)}" for name, lot_ids in lost)
@@ -271,8 +272,10 @@ def redraw(city):
     drawing = draw.ready(city, layout)
     # From here on it only writes.
     _store_map(city, map_values)
-    if moves or copies:
+    if moves or copies or relinked:
         with undo.off():
+            for relink in relinked:
+                placed.relink(*relink)
             for copy in copies:  # before a frame moves with one inside
                 placed.join(city, copy.path, stands)
             for frame, place in moves:

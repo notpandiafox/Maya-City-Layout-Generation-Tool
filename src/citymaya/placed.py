@@ -8,7 +8,7 @@ from maya import cmds
 from citylayout.footprint import footprint
 from citylayout.geometry import point_in_polygon
 from citymaya import draw
-from citymaya.rules import CityError, Unseen, leaves, lot_frame, world_yaw
+from citymaya.rules import CityError, Unseen, asset_conversion, leaves, lot_frame, world_yaw
 
 
 @dataclass(frozen=True)
@@ -51,11 +51,15 @@ def read(city):
     Reading each one's links cleans them, so its next move or lock change dirties the city again.
     """
     links, matrices = draw.plug(city, "placements"), draw.plug(city, "placement_matrices")
+    files = draw.plug(city, "placement_files")
     found = []
     for index in links.getExistingArrayAttributeIndices():
         link = links.elementByLogicalIndex(index)
         if not link.isDestination:  # a removed placement leaves its element unlinked
             continue
+        file = files.elementByLogicalIndex(index)
+        if file.isDestination:  # not on a placement made before M29
+            file.asString()
         path = om.MFnDagNode(link.source().node()).fullPathName()
         world = om.MFnMatrixData(matrices.elementByLogicalIndex(index).asMObject()).matrix()
         lot_ids = cmds.getAttr(f"{path}.lotIds")
@@ -127,6 +131,11 @@ def link(city, path):
     index = max(cmds.getAttr(f"{city}.placements", multiIndices=True) or [], default=-1) + 1
     cmds.connectAttr(f"{path}.locked", f"{city}.placements[{index}]")
     cmds.connectAttr(f"{path}.worldMatrix[0]", f"{city}.placement_matrices[{index}]")
+    (stage,) = cmds.ls(path, dag=True, type="mayaUsdProxyShape", long=True)
+    cmds.connectAttr(f"{stage}.filePath", f"{city}.placement_files[{index}]")
+
+
+_LINKS = ("placements", "placement_matrices", "placement_files")
 
 
 def cut_links(node):
@@ -138,7 +147,7 @@ def cut_links(node):
     cut = om.MDGModifier()
     for plug in om.MFnDependencyNode(node).getConnections():
         for end in (plug, *plug.destinations()):
-            if om.MFnAttribute(end.attribute()).name in ("placements", "placement_matrices"):
+            if om.MFnAttribute(end.attribute()).name in _LINKS:
                 cut.disconnect(end.source(), end)
     cut.doIt()
 
@@ -159,6 +168,44 @@ def join(city, path, stands):
     link(city, path)
 
 
+def read_size(asset, reload=False):
+    """The asset's units and size (cityusd.assets), refusing a file the city can't use."""
+    cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
+    from cityusd.assets import read_asset
+
+    try:
+        return read_asset(asset, om.MDistance(1.0, om.MDistance.uiUnit()).asMeters(), reload)
+    except (OSError, ValueError) as error:
+        raise CityError(str(error)) from None
+
+
+def set_size(placement, units, size):
+    """Stores an asset's size on its placement, and its units on the transform under it."""
+    scale, turn_x = asset_conversion(size.meters_per_unit, size.up_axis)
+    cmds.setAttr(f"{placement}.extent", size.extent, type="doubleArray")
+    draw.set_locked(units, "scale", scale, scale, scale)
+    draw.set_locked(units, "rotate", turn_x, 0, 0)
+
+
+def relinks(stands):
+    """(placement, its stage, the stage's file, that file's size) for each placement whose stage
+    shows a file other than the one its size was read from: relinked (spec req 17). Refuses a
+    file the city can't use."""
+    found = []
+    for p in stands:
+        for stage in cmds.ls(p.path, dag=True, type="mayaUsdProxyShape", long=True):
+            file = cmds.getAttr(f"{stage}.filePath")
+            if file != cmds.getAttr(f"{p.path}.asset"):
+                found.append((p.path, stage, file, read_size(file, reload=True)))
+    return found
+
+
+def relink(path, stage, file, size):
+    """Gives a relinked placement its new file's size, as relinks() read it."""
+    cmds.setAttr(f"{path}.asset", file, type="string")
+    set_size(path, cmds.listRelatives(stage, parent=True, fullPath=True)[0], size)
+
+
 def lock_stages():
     """Makes every placement's USD layers read-only, so nothing moves inside its stage (spec req
     13). Maya doesn't save that with the scene, nor keep it on a copy, so every redraw sets it
@@ -167,8 +214,13 @@ def lock_stages():
     if every:
         for shape in cmds.ls(every, dag=True, type="mayaUsdProxyShape", long=True):
             from mayaUsd import ufe  # here, as only a stage shape means its plug-in is loaded
+            from pxr import Tf
 
-            for layer in ufe.getStage(shape).GetLayerStack():
+            try:
+                layers = ufe.getStage(shape).GetLayerStack()
+            except Tf.ErrorException:
+                continue  # a file USD can't open shows nothing; relinks() names it
+            for layer in layers:
                 layer.SetPermissionToEdit(False)
 
 

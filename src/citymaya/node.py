@@ -4,8 +4,9 @@ Its inputs are connected, not copied: the curve's world-space shape into `outlin
 world position into `centers`, the paint ground's mesh into `ground`. `boxes`, `streets` and
 `cube` link to what the city drew (`cube` to the shape every box shares), `placement_group` to the
 group of placements. Each placement's `locked` feeds one of `placements`, and its world matrix the
-same element of `placement_matrices`, so linking, unlinking, locking, unlocking or moving one, or
-a parent of it, dirties the city.
+same element of `placement_matrices` and its stage's file path the same element of
+`placement_files`, so linking, unlinking, locking, unlocking, moving or relinking one, or moving a
+parent of it, dirties the city.
 The map is stored as `map_origin_x`, `map_origin_z`, `map_cell`, `map_columns`, `map_rows` and
 `map_values` (row by row along z), so a compute node can read it as is. A loaded map image keeps
 its file path in `map_image` and its values in `map_image_values`.
@@ -69,3 +70,8 @@ class CityLayout(om.MPxNode):
         matrix = om.MFnMatrixAttribute()
         om.MPxNode.addAttribute(matrix.create("placement_matrices", "placement_matrices"))
         matrix.array = True
+        files = om.MFnTypedAttribute()
+        om.MPxNode.addAttribute(
+            files.create("placement_files", "placement_files", om.MFnData.kString)
+        )
+        files.array = True

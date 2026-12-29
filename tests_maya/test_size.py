@@ -2,6 +2,7 @@
 the export hide the same boxes."""
 
 import os
+from pathlib import Path
 
 import pytest
 from drawn import assert_drawn, layout, usda
@@ -209,3 +210,45 @@ def test_a_city_with_no_assets_opens_and_exports_without_reading_any(tmp_path, w
     _reopen(tmp_path)
     _assert_the_export_hides_the_same(city, tmp_path / "out")
     assert warnings == []
+
+
+def _stage_of(placement):
+    (shape,) = cmds.ls(placement, dag=True, type="mayaUsdProxyShape", long=True)
+    return shape
+
+
+@pytest.mark.parametrize("change", REPUBLISHED, ids=["bigger", "bigger in cm, Z up"])
+def test_a_stage_relinked_to_another_file_is_read_and_undo_reads_the_old(city, tmp_path, change):
+    before = _hidden(city)
+    first = placements.find(city)[0]
+    other = str(usda(tmp_path / "other.usda", **change))
+    cmds.setAttr(f"{_stage_of(first)}.filePath", other, type="string")
+    live.tick()  # the relink alone must have dirtied the city
+    assert _hidden(city) > before
+    assert Path(cmds.getAttr(f"{first}.asset")) == Path(other)
+    assert cmds.getAttr(f"{first}.extent") == pytest.approx([-30, 30, -30, 30, 30])
+    _assert_the_export_hides_the_same(city, tmp_path / "out")
+    cmds.undo()
+    live.tick()
+    assert _hidden(city) == before
+    assert cmds.getAttr(f"{first}.extent") == pytest.approx([-2, 2, -2, 2, 10])
+
+
+def test_a_stage_relinked_to_a_file_the_city_cant_use_is_refused(city, tmp_path):
+    first = placements.find(city)[0]
+    (tmp_path / "broken.usda").write_text("not USD")
+    cmds.setAttr(f"{_stage_of(first)}.filePath", str(tmp_path / "broken.usda"), type="string")
+    with pytest.raises(CityError, match="broken.usda"):
+        scene.redraw(city)
+
+
+def test_a_placement_made_before_its_file_was_linked_still_redraws(city, tmp_path):
+    first = placements.find(city)[0]
+    file = f"{_stage_of(first)}.filePath"
+    (linked,) = cmds.listConnections(file, source=False, plugs=True)
+    cmds.disconnectAttr(file, linked)
+    before = _hidden(city)
+    _onto(first, _tallest(city, 4)[-1])
+    assert scene.redraw(city) == []
+    assert _hidden(city) != before
+    _assert_the_export_hides_the_same(city, tmp_path / "out")
