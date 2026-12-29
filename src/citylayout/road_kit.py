@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 
-from citylayout.roads import _SHAPES, check_roads, fit_roads
+from citylayout.roads import SHAPES, check_roads, fit_roads
 
 COLORS = {
     "road": (0.16, 0.16, 0.18),
@@ -203,5 +203,5 @@ def kit(params, roads):
     """{shape: its mesh}. Raises LayoutError on a bad road setting; a too-big one is cut to fit."""
     check_roads(roads)
     roads = fit_roads(roads, params)
-    crossings = {shape: _intersection(held, params, roads) for shape, held in _SHAPES.items()}
+    crossings = {shape: _intersection(held, params, roads) for shape, held in SHAPES.items()}
     return {"block": _block(params, roads), "street": _street(params, roads), **crossings}

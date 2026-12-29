@@ -1,7 +1,7 @@
 # Plan: road and sidewalk meshes
 
 > Implements [the road meshes spec](spec.md). **Draft 2, approved.** Draft 2 follows R1:
-> one USD stage draws all the roads in Maya.
+> one USD stage draws all the roads in Maya. R8 changed five rows of section 2, marked (R8).
 
 ### 1. Measured first
 Timed in `mayapy` on this PC with throwaway scripts, on simple stand-in shapes, for the piece
@@ -61,14 +61,14 @@ the real kit). The outline grew by half over 5 s while live update redrew by its
 | Cross-section | Two gutters, and nine equal stripes between them, the middle one split in two | Five stripes painted make the zebra. The split gives the stop line an edge at mid-road |
 | Crown at an intersection | `a + b - a*b/crown`, where `a` and `b` are the two streets' crowns, each fading to 0 toward a side with no street | Equals each street's own curve at its edge, and never rises above `crown_height` |
 | How Maya shows roads | `cityRoads`, one stage shape under `cityStreets`, on an in-memory stage with a `PointInstancer` per shape in use | R1's timings |
-| What an instancer repeats | The generated mesh, or a reference to the artist's asset | A swap only changes this one thing |
+| What an instancer repeats | The generated mesh, or a reference to the artist's asset, at four quarter turns to pick from. The stage's root turns to the grid (R8) | An instancer's own rotations are half floats, up to 14 mm off at a street's end, and Maya draws pieces with its full-precision ones black |
 | Kit meshes on the stage | Written by the function `streets.usda` uses, in `cityusd/streets.py` | One place turns a `KitMesh` into USD, so Maya and the export can't differ |
 | Finding the stage | From the stage shape itself. If it has none (scene just opened), a new one is made | No state kept in Python to go stale. A city already redraws when its scene opens |
-| When to rebuild meshes | A text key of the fitted settings, stored on the stage | It goes away with the stage, so a new stage always gets its meshes |
-| Units | The stage is in meters. The shape's transform converts with `rules.asset_conversion` | As placements do |
+| When to rebuild meshes | A text key of the fitted settings, stored on the stage. They're written to a scratch stage and copied over at once (R8) | The key goes away with the stage, so a new stage always gets its meshes. Copied, a dragged road setting takes about half as long |
+| Units | The stage is in Maya's centimeters. Its root prim scales scene units to them (R8) | A redraw writes only to the stage, and `cityStreets` stays locked |
 | Not picked | `mayaSelectability` off on the stage's root prim | A reference override doesn't stop USD picking (R1) |
-| Saving | The stage comes off its shape in `kBeforeSaveCheck` and goes back in `kAfterSave`. The next redraw also puts it back if a save failed | Otherwise Maya opens "Save USD Options" (R1) |
-| Shapes not in use | No instancer | An empty one logs a warning on every redraw (R1) |
+| Saving | The stage is the value of `cityStreets.roadStage`, an attribute Maya never saves, connected to the shape's `inStageData` (R8) | mayaUSD leaves a connected stage alone. Taking the stage off before a save works only if that callback runs before mayaUSD's, and Maya runs them in no fixed order |
+| Shapes not in use | An inactive instancer (R8) | An empty one logs a warning on every redraw (R1) |
 | Where a swap is stored | One text attribute per shape on the city, such as `road_cross` | Setting it is the undo step, and live update redraws from it |
 
 ### 3. Layout
@@ -84,7 +84,7 @@ tests_usd/test_streets.py, test_road_swap.py   CI and mayapy
 tests_maya/test_roads.py, test_road_swap.py    mayapy, on both nodes
 ```
 
-Changed: `node.py`, `scene.py`, `draw.py`, `live.py` (the two save callbacks), `export.py`, `ui.py`,
+Changed: `node.py`, `scene.py`, `draw.py`, `live.py`, `export.py`, `ui.py`,
 `rules.py`, `cityusd/city.py`, `tools/regenerate.py`, `cpp/node/plugin.cpp` (attributes only), and
 `pyproject.toml` (the new Maya-only file). Deleted once unused: `ground_faces()`, `draw._ground`,
 `draw.streets` and their tests.
@@ -189,7 +189,7 @@ describes.
 - **The in-memory stage isn't saved with the scene.** It's rebuilt from the city's attributes when
   the scene opens. R8 tests that.
 - **Autosave and Export All** may take another path than Save. R8 checks both for the dialog.
-- **`mayaSelectability` and the save callbacks** rely on how mayaUSD 0.38 behaves. The R8 tests would
-  catch a change in a later version.
+- **`mayaSelectability` and not saving a connected stage** rely on how mayaUSD 0.38 behaves. The R8
+  tests would catch a change in a later version.
 - **The C++ node must be rebuilt** for R7 and R10, or Maya loads one without the new attributes. The
   attribute-list test catches it.

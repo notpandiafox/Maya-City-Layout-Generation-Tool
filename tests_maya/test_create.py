@@ -3,7 +3,6 @@
 import pytest
 from drawn import png, usda
 from maya import cmds
-from maya.api import OpenMaya as om
 
 from citylayout import generate
 from citylayout.geometry import area_centroid, parse_outline
@@ -74,13 +73,6 @@ def test_the_outline_is_read_in_scene_units(unit):
         "(block_size 20 is 20 cm here)"
     )
     assert [w for w in warnings if "scene unit" in w] == ([] if unit == "m" else [cm])
-
-
-def test_ground_faces_point_up_in_maya(meters):
-    city, _ = scene.create_city(_circle())
-    mesh = om.MFnMesh(om.MSelectionList().add(draw.streets(city)).getDagPath(0))
-    assert mesh.numPolygons > 0
-    assert all(mesh.getPolygonNormal(i, om.MSpace.kWorld).y > 0.99 for i in range(mesh.numPolygons))
 
 
 def test_a_renamed_box_is_still_found_by_its_lot_id(meters):

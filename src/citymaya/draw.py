@@ -1,4 +1,4 @@
-"""Draws a layout: one box per built lot, all instancing one cube, and the blocks' ground.
+"""Draws a layout: one box per built lot, all instancing one cube (roads.py draws the roads).
 
 Redraws write through OpenMaya and add boxes with undo off, so they add no undo steps. Boxes
 are never deleted, only hidden and shown again.
@@ -10,7 +10,6 @@ from contextlib import contextmanager
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citylayout.geometry import ground_faces
 from citymaya.rules import CityError, box_transform, paint_plane
 
 
@@ -52,13 +51,17 @@ def stand(frame, place):
     set_locked(frame, "rotate", 0, -angle, 0)
 
 
-_DRAWN = {"boxes": "boxes group", "streets": "street ground", "cube": "hidden cube cityBox"}
+_DRAWN = {
+    "boxes": "boxes group was",
+    "streets": "roads were",
+    "cube": "hidden cube cityBox was",
+}
 
 
 def _linked(city, attribute):
     linked = cmds.listConnections(f"{city}.{attribute}", destination=False, shapes=True)
     if not linked:
-        raise CityError(f"the city's {_DRAWN[attribute]} was deleted: undo the delete")
+        raise CityError(f"the city's {_DRAWN[attribute]} deleted: undo the delete")
     return cmds.ls(linked, long=True)[0]
 
 
@@ -87,11 +90,6 @@ def _drawn(city):
 def boxes(city):
     """{lot id: box node} of the city's own boxes."""
     return _drawn(city)[0]
-
-
-def streets(city):
-    """The ground mesh: one face per block, so the gaps between faces read as streets."""
-    return cmds.listRelatives(_linked(city, "streets"), shapes=True, fullPath=True)[0]
 
 
 def _new_box(cube, lot_id):
@@ -124,36 +122,25 @@ def _mesh(parent, points, counts, connects, name):
     return cmds.ls(name, long=True)[0]
 
 
-def _ground(parent, blocks):
-    points, counts, connects = ground_faces(blocks)
-    shapes = cmds.listRelatives(parent, shapes=True, fullPath=True)
-    if not shapes:
-        _mesh(parent, points, counts, connects, "cityStreetsShape")
-    elif counts:  # filling a mesh with nothing leaves its old faces, so no blocks hides it
-        om.MFnMesh(_path(shapes[0])).createInPlace(_vertices(points), counts, connects)
-    _show(parent, bool(counts))
-
-
 def ready(city, layout):
-    """What update() draws a layout with: (street ground, {lot id: box node}, the cube, lot ids
-    with no box yet, copied boxes). Refuses, before anything changes, what update() couldn't draw
-    with."""
-    streets, (have, cube, copies) = _linked(city, "streets"), _drawn(city)
+    """What update() draws a layout with: ({lot id: box node}, the cube, lot ids with no box yet,
+    copied boxes). Refuses, before anything changes, what update() couldn't draw with."""
+    have, cube, copies = _drawn(city)
     missing = [box.lot_id for box in layout.boxes if box.lot_id not in have]
     if missing and not cube:
-        raise CityError(f"the city's {_DRAWN['cube']} was deleted: undo the delete")
+        raise CityError(f"the city's {_DRAWN['cube']} deleted: undo the delete")
     free = om.MPlug.kFreeToChange
-    for node in (streets, *have.values()):
+    for node in have.values():
         if om.MFnDagNode(_path(node)).findPlug("visibility", False).isFreeToChange() != free:
             name = node.split("|")[-1]
             raise CityError(f"{name}'s visibility is locked or connected: free it")
-    return streets, have, cube, missing, copies
+    return have, cube, missing, copies
 
 
 def update(drawing, layout, hidden=frozenset()):
-    """Redraws boxes and ground, from ready(), to show a layout, but for the `hidden` lots'
-    boxes. Returns a warning for copied boxes."""
-    streets, have, cube, missing, copies = drawing
+    """Redraws the boxes, from ready(), to show a layout, but for the `hidden` lots'.
+    Returns a warning for copied boxes."""
+    have, cube, missing, copies = drawing
     if missing:
         with _undo_off():
             for lot_id in missing:
@@ -163,23 +150,19 @@ def update(drawing, layout, hidden=frozenset()):
         _show(node, lot_id in wanted and lot_id not in hidden)
         if lot_id in wanted:
             _place(node, wanted[lot_id])
-    _ground(streets, layout.blocks)
     return (
         [f"{', '.join(copies)}: a copied box isn't part of the city: delete it"] if copies else []
     )
 
 
 def create(city, layout):
-    """Draws a new city and links it to the node. Part of Create city's undo step."""
+    """Draws a new city's boxes and links them to the node. Part of Create city's undo step."""
     group = cmds.createNode("transform", name="cityBoxes")
     cube = cmds.polyCube(name="cityBox", width=1, height=1, depth=1, constructionHistory=False)[0]
     cube = cmds.parent(cube, group)[0]
     cmds.setAttr(f"{cube}.visibility", False)  # the cube every box instances
-    ground = cmds.createNode("transform", name="cityStreets")
     lock(group)
-    lock(ground)
     cmds.connectAttr(f"{group}.message", f"{city}.boxes")
-    cmds.connectAttr(f"{ground}.message", f"{city}.streets")
     shape = cmds.listRelatives(cube, shapes=True, fullPath=True)[0]
     cmds.connectAttr(f"{shape}.message", f"{city}.cube")
     update(ready(city, layout), layout)
@@ -188,8 +171,8 @@ def create(city, layout):
 def paint_ground(grid):
     """The paint ground for a paint grid, mid grey (map value 0), its colors on show.
 
-    It floats block_size / 20 over the street ground: seen from across a city, a smaller gap
-    lets the street ground show through it. Returns its shape.
+    It floats block_size / 20 over the roads: seen from across a city, a smaller gap lets them
+    show through it. Returns its shape.
     """
     origin, cell, columns, rows = grid
     ground = cmds.createNode("transform", name="cityGround")

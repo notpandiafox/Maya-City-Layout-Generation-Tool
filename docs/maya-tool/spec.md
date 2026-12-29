@@ -31,14 +31,14 @@ It only triggers actions; all state lives in the scene, so closing it changes no
 
 ### Drawing and live update
 1. Create city samples the curve, places one center at the outline's middle (its area
-   centroid), stores the grid angle, and draws one selectable box per built lot, and the streets'
-   ground.
+   centroid), stores the grid angle, and draws one selectable box per built lot, and the
+   roads ([road meshes spec](../road-meshes/spec.md), rules 14 to 17).
 2. The city redraws while the artist drags a center, edits the curve, paints the map or changes
    a setting. No button press.
 3. Boxes are output: an edit made directly to a box is overwritten by the next update.
 4. When the input is bad (open curve, self-crossing, bad setting), the last good city stays
    and a warning says why. It recovers when the input is fixed. Deleting the curve or
-   what the city drew (its boxes group, hidden cube or street ground), or changing the paint
+   what the city drew (its boxes group, hidden cube or roads), or changing the paint
    ground's mesh, is bad input too: the warning says to undo it. Deleting a center is a normal
    edit: it stops pulling the city. A refused update changes nothing in the scene, assets included.
    Only the city's own nodes count, found by their links to it: a copy of a box, or anything

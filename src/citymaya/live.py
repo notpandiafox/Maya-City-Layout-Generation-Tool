@@ -9,11 +9,10 @@ fires only when a clean plug turns dirty; the redraw reads every input, which cl
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import placements, roads, scene
 from citymaya.node import NAME
 from citymaya.rules import CityError
 
-STAGE = "mayaUsdProxyShape"
 PERIOD = 0.03  # seconds between timer checks
 
 _callbacks = []  # the plug-in's own callback ids, removed by stop()
@@ -44,7 +43,7 @@ def _forget(key):
 
 def _added(node, *_):
     """An asset copied with Ctrl+D dirties no city: it isn't linked to one yet."""
-    if om.MFnDependencyNode(node).typeName == STAGE:
+    if om.MFnDependencyNode(node).typeName == roads.STAGE:
         _pending.update(_watched)
 
 
@@ -61,6 +60,9 @@ def _opened(*_):
     for city in cmds.ls(type=NAME):
         for warning in placements.refresh(city):
             cmds.warning(f"{city}: {warning}")
+        for shape in cmds.ls(type=roads.STAGE):
+            roads.settle(shape)
+        cmds.file(modified=False)  # mayaUSD marks a scene for just opening it
 
 
 def _redraw(city, key):
@@ -83,7 +85,10 @@ def tick(*_):
         if handle.isValid():  # a deleted city waits in the undo queue: skip it
             changed = cmds.file(query=True, modified=True)
             _redraw(om.MFnDependencyNode(handle.object()).name(), key)
-            cmds.file(modified=changed)  # only an edit asks to be saved, not the redraw after it
+            # Only an edit asks to be saved, not the redraw after it. Set only when it's wrong:
+            # setting it, even to what it already is, ends a mouse drag.
+            if cmds.file(query=True, modified=True) != changed:
+                cmds.file(modified=changed)
             _pending.discard(key)  # the redraw stored the painted map on the city: not a change
 
 

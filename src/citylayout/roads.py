@@ -49,7 +49,7 @@ def fit_roads(roads, params):
 # The four block positions around an intersection, a quarter turn apart, as grid steps from it.
 _AROUND = ((0, 0), (-1, 0), (-1, -1), (0, -1))
 # Which of them hold a block, for each shape at turn 0.
-_SHAPES = {
+SHAPES = {
     "corner": (0,),
     "tee": (0, 1),
     "diagonal": (0, 2),
@@ -59,7 +59,7 @@ _SHAPES = {
 # Every set of held positions: its shape and quarter turns, the fewest that give it.
 _CROSSINGS = {
     frozenset((k + quarter) % 4 for k in held): (shape, quarter)
-    for shape, held in _SHAPES.items()
+    for shape, held in SHAPES.items()
     for quarter in (3, 2, 1, 0)
 }
 

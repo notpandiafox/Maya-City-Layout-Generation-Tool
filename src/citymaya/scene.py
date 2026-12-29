@@ -13,6 +13,7 @@ from citylayout.geometry import area_centroid, parse_outline, point_in_polygon
 from citylayout.model import check_params
 from citylayout.roads import RoadParams, check_roads
 from citymaya import draw
+from citymaya import roads as road_stage
 from citymaya.rules import (
     CityError,
     combine_map,
@@ -255,14 +256,21 @@ def create_city(curve):
             f"the scene unit is {unit}; sizes are read in scene units and the defaults suit "
             f"meters (block_size {size} is {size} {unit} here)"
         )
+    road_stage.load()
     with _one_undo_step("Create city"):
         city = cmds.createNode("cityLayout", name="city")
         cmds.setAttr(f"{city}.grid_angle", layout.angle)
         cmds.connectAttr(f"{shapes[0]}.worldSpace[0]", f"{city}.outline")
         _connect_center(city, middle)
         draw.create(city, layout)
+        road_stage.create(city)
+        _show_roads(city, layout)
         _fit_cameras(params(city).block_size)
     return city, warnings
+
+
+def _show_roads(city, layout):
+    road_stage.show(road_stage.linked(city), layout, params(city), roads(city))
 
 
 def add_center(city):
@@ -293,6 +301,7 @@ def redraw(city):
         )
     moves = _frame_moves(stands, layout)
     drawing = draw.ready(city, layout)
+    road_stage.linked(city)
     _lock_stages(stands + copies)
     # From here on it only writes.
     _store_map(city, map_values)
@@ -308,6 +317,7 @@ def redraw(city):
         on_lots = p.lot_ids and not p.locked
         hidden.update(p.lot_ids if on_lots else covered(p.corners, layout.boxes))
     copied_boxes = draw.update(drawing, layout, hidden)
+    _show_roads(city, layout)
     shape = parse_outline(outline(city)) if stands else ()
     return _too_small(layout) + copied_boxes + _street_warnings(stands, layout, shape)
 

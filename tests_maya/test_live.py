@@ -35,6 +35,23 @@ def _center(city):
     return cmds.listConnections(f"{city}.centers", destination=False)[0]
 
 
+def test_an_update_during_an_edit_leaves_the_changed_mark_alone(city, monkeypatch):
+    """Setting it, even to what it already is, ends a mouse drag (seen in the GUI)."""
+    marked = []
+    file = cmds.file
+
+    def spy(*args, **flags):
+        if "modified" in flags and not flags.get("query"):
+            marked.append(flags["modified"])
+        return file(*args, **flags)
+
+    monkeypatch.setattr(cmds, "file", spy)
+    cmds.move(20, 0, -10, _center(city), absolute=True)
+    live.tick()
+    assert_drawn(city, layout(city))
+    assert marked == []
+
+
 def test_dragging_a_center_redraws_the_city_at_every_step(city):
     for x in (20, 45, 70):
         cmds.move(x, 0, -x / 2, _center(city), absolute=True)
@@ -102,7 +119,7 @@ def test_bad_input_warns_once_keeps_the_city_and_recovers(city, warnings):
     cmds.move(30, 0, 0, _center(city), absolute=True)  # the input stays bad: no second warning
     live.tick()
     assert len(warnings) == 1 and "block_size" in warnings[0]
-    assert_drawn(city, good)
+    assert_drawn(city, good, params=Params())
     cmds.setAttr(f"{city}.block_size", 20.0)
     live.tick()
     assert_drawn(city, layout(city))

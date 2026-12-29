@@ -306,7 +306,7 @@ def _take_out_of_its_frame(placement):
 @pytest.mark.parametrize(
     ("break_it", "message"),
     [
-        (_delete_streets, "street ground was deleted"),
+        (_delete_streets, "roads were deleted"),
         (_take_out_of_its_frame, "hall1 isn't under its lot frame"),
     ],
     ids=["deleted streets", "out of its frame"],

@@ -1,9 +1,8 @@
 """M3: redrawing an existing city, bad input, Refit grid."""
 
 import pytest
-from drawn import assert_drawn, grid_angle, layout
+from drawn import assert_drawn, grid_angle, layout, roads_shown
 from maya import cmds
-from maya.api import OpenMaya as om
 
 from citylayout import Params, generate
 from citymaya import draw, live, scene
@@ -22,7 +21,7 @@ def _curve(city):
 
 
 def _state(city):
-    """What the artist sees: each box's visibility and place, and the ground."""
+    """What the artist sees: each box's visibility and place, and the roads."""
     boxes = {
         lot_id: (
             cmds.getAttr(f"{node}.visibility"),
@@ -30,8 +29,7 @@ def _state(city):
         )
         for lot_id, node in draw.boxes(city).items()
     }
-    ground = cmds.listRelatives(draw.streets(city), parent=True, fullPath=True)[0]
-    return boxes, cmds.getAttr(f"{ground}.visibility"), cmds.polyEvaluate(ground, face=True)
+    return boxes, roads_shown(city)
 
 
 def test_a_redraw_hides_shows_and_adds_boxes_never_deleting_one(city):
@@ -109,9 +107,8 @@ def test_a_too_small_outline_hides_everything_names_block_size_and_recovers(city
 
 
 def _same(state, good):
-    boxes, ground_visible, faces = state
-    good_boxes, good_ground, good_faces = good
-    assert (ground_visible, faces) == (good_ground, good_faces)
+    (boxes, roads), (good_boxes, good_roads) = state, good
+    assert roads == good_roads
     assert boxes.keys() == good_boxes.keys()
     for lot_id, (visible, *place) in boxes.items():
         assert visible == good_boxes[lot_id][0]
@@ -160,9 +157,8 @@ def test_redo_of_create_city_brings_the_whole_city_back():
     good = _state(city)
     cmds.undo()
     cmds.redo()
+    live.tick()  # the roads' stage isn't part of the redo: the next update makes it again
     _same(_state(city), good)
-    mesh = om.MFnMesh(om.MSelectionList().add(draw.streets(city)).getDagPath(0))
-    assert mesh.numPolygons == len(layout(city).blocks)
 
 
 def _shown(monkeypatch):
@@ -196,14 +192,14 @@ def test_a_deleted_cube_stops_no_redraw_that_needs_no_new_box(city, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    ("node", "named"), [("cityBoxes", "boxes group"), ("cityStreets", "street ground")]
+    ("node", "named"), [("cityBoxes", "boxes group was"), ("cityStreets", "roads were")]
 )
 def test_a_deleted_drawing_warns_how_to_recover(city, monkeypatch, node, named):
     shown = _shown(monkeypatch)
     cmds.delete(node)
     cmds.setAttr(f"{city}.block_size", 18)
     live.tick()
-    assert shown == [f"{city}: the city's {named} was deleted: undo the delete"]
+    assert shown == [f"{city}: the city's {named} deleted: undo the delete"]
 
 
 def test_a_deleted_curve_warns_and_undoing_the_delete_recovers(city, monkeypatch):
@@ -221,9 +217,8 @@ def test_a_deleted_curve_warns_and_undoing_the_delete_recovers(city, monkeypatch
     assert_drawn(city, layout(city, Params(block_size=30.0)))
 
 
-@pytest.mark.parametrize("node", ["box", "cityStreets"])
-def test_a_locked_visibility_is_refused_by_name_before_any_box_changes(city, node):
-    node = sorted(draw.boxes(city).values())[-1] if node == "box" else node
+def test_a_locked_visibility_is_refused_by_name_before_any_box_changes(city):
+    node = sorted(draw.boxes(city).values())[-1]
     cmds.setAttr(f"{node}.visibility", lock=True)
     good = _state(city)
     cmds.setAttr(f"{city}.block_size", 30.0)

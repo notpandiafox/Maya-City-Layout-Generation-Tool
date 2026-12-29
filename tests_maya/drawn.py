@@ -7,8 +7,10 @@ import zlib
 import maya.api.OpenMaya as om
 import pytest
 from maya import cmds
+from pxr import Gf, Usd, UsdGeom
 
 from citylayout import generate
+from citylayout.roads import pieces
 from citymaya import draw, scene
 from citymaya.rules import box_transform
 
@@ -36,8 +38,35 @@ def where(placement):
     return (*(om.MDistance.internalToUI(v) for v in world[12:15]), turn)
 
 
-def assert_drawn(city, layout, hidden=()):
-    """The city shows the layout's boxes, but for the `hidden` lots', and its street ground."""
+def road_stage(city):
+    """The USD stage the city's roads are on."""
+    (shape,) = cmds.ls(cmds.listConnections(f"{city}.streets", shapes=True), long=True)
+    assert cmds.nodeType(shape) == "mayaUsdProxyShape"  # else its plug-in may not be loaded,
+    from mayaUsd import ufe  # and then this import crashes Maya
+
+    return ufe.getStage(shape)
+
+
+def roads_shown(city):
+    """[(shape, x, z, and where its +x points)] of every road piece in the world."""
+    (shape,) = cmds.ls(cmds.listConnections(f"{city}.streets", shapes=True), long=True)
+    world = Gf.Matrix4d(*cmds.getAttr(f"{shape}.worldMatrix[0]"))
+    cache, unit, found = UsdGeom.XformCache(), om.MDistance.uiToInternal(1.0), []
+    for prim in road_stage(city).Traverse():
+        if prim.IsA(UsdGeom.PointInstancer):
+            now = Usd.TimeCode.Default()
+            placed = UsdGeom.PointInstancer(prim).ComputeInstanceTransformsAtTime(now, now)
+            for one in placed:
+                full = one * cache.GetLocalToWorldTransform(prim) * world
+                x, _, z = full.ExtractTranslation() / unit
+                ahead = full.TransformDir(Gf.Vec3d(1, 0, 0)) / unit
+                found.append((prim.GetName(), x, z, ahead[0], ahead[2]))
+    return sorted(found, key=lambda piece: piece[0])  # stable: a shape's pieces keep their order
+
+
+def assert_drawn(city, layout, hidden=(), params=None):
+    """The city shows the layout's boxes, but for the `hidden` lots', and its roads. `params` is
+    what the layout was made with, when the city has others now."""
     boxes = draw.boxes(city)
     shown = {lot_id for lot_id, node in boxes.items() if cmds.getAttr(f"{node}.visibility")}
     assert shown == {box.lot_id for box in layout.boxes} - set(hidden)
@@ -49,10 +78,13 @@ def assert_drawn(city, layout, hidden=()):
         assert cmds.getAttr(f"{node}.scale")[0] == pytest.approx(scale)
         _, y0, _, _, y1, _ = cmds.exactWorldBoundingBox(node)
         assert (y0, y1) == pytest.approx((0.0, box.height), abs=1e-6)
-    ground = cmds.listRelatives(draw.streets(city), parent=True, fullPath=True)[0]
-    assert cmds.getAttr(f"{ground}.visibility") == bool(layout.blocks)
-    if layout.blocks:
-        assert cmds.polyEvaluate(ground, face=True) == len(layout.blocks)
+    expected = sorted(pieces(layout, params or scene.params(city)), key=lambda p: p.shape)
+    shown = roads_shown(city)
+    assert [piece[0] for piece in shown] == [piece.shape for piece in expected]
+    for (_, *stands), piece in zip(shown, expected, strict=True):
+        turn = math.radians(piece.turn)
+        wanted = (*piece.center, math.cos(turn), math.sin(turn))
+        assert stands == pytest.approx(wanted, abs=1e-4)
 
 
 def png(path, rows):

@@ -21,7 +21,7 @@ def _normals(mesh, points):
         start += count
         face = [points[k] for k, _ in keys]
         normal = Gf.Vec3f(0)
-        for a, b in zip(face, face[1:] + face[:1], strict=True):
+        for a, b in zip(face[1:], face[2:], strict=False):
             normal += Gf.Cross(a - face[0], b - face[0])
         for key in keys:
             sums[key] = sums.get(key, Gf.Vec3f(0)) + normal
