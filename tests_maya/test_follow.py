@@ -337,3 +337,40 @@ def test_locking_an_asset_taken_out_of_its_frame_lets_the_city_go_on(city, asset
     assert where(placement) == pytest.approx(stood)
     box = next(iter(scene.draw.boxes(city).values()))
     assert cmds.getAttr(f"{box}.rotateY") == pytest.approx(-cmds.getAttr(f"{city}.grid_angle"))
+
+
+def _editable_layers(placement):
+    from mayaUsd import ufe
+
+    (shape,) = cmds.ls(placement, dag=True, type="mayaUsdProxyShape", long=True)
+    return [layer for layer in ufe.getStage(shape).GetLayerStack() if layer.permissionToEdit]
+
+
+def _stop(city, asset):
+    """Stops the city on a lost lot: an unlocked swap on lot (1, 0), which lots_per_side 1 drops.
+    Returns that placement's name."""
+    (lost,) = _names(placements.swap(city, _near_middle(city, [(1, 0)]), asset))
+    cmds.setAttr(f"{city}.lots_per_side", 1)
+    live.tick()
+    return lost
+
+
+def test_a_stopped_city_reopened_keeps_its_assets_layers_locked(city, asset, tmp_path, warnings):
+    lost = _stop(city, asset)
+    path = str(tmp_path / "stopped.ma")
+    cmds.file(rename=path)
+    cmds.file(save=True, type="mayaAscii")
+    cmds.file(new=True, force=True)
+    cmds.file(path, open=True, force=True)
+    live.tick()
+    assert any(lost in warning for warning in warnings)  # still stopped
+    assert _editable_layers(lost) == []
+
+
+def test_a_swap_while_the_city_is_stopped_has_its_layers_locked(city, asset, tmp_path, warnings):
+    _stop(city, asset)
+    unit = 1.0 if cmds.currentUnit(query=True, linear=True) == "m" else 0.01
+    tower = usda(tmp_path / "tower.usda", (4.0, 4.0, 20.0), unit)  # a layer of its own
+    (made,) = placements.swap(city, _near_middle(city, [(0, 0)]), tower)
+    live.tick()
+    assert _editable_layers(made) == []

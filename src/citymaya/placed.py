@@ -159,11 +159,13 @@ def join(city, path, stands):
     link(city, path)
 
 
-def lock_stages(stands):
-    """Makes each asset's USD layers read-only, so nothing moves inside its stage (spec req 13).
-    Maya doesn't save that with the scene, nor keep it on a copy, so every redraw sets it."""
-    for one in stands:
-        for shape in cmds.ls(one.path, dag=True, type="mayaUsdProxyShape", long=True):
+def lock_stages():
+    """Makes every placement's USD layers read-only, so nothing moves inside its stage (spec req
+    13). Maya doesn't save that with the scene, nor keep it on a copy, so every redraw sets it
+    first, before anything can refuse: a stopped city's are locked too."""
+    every = cmds.ls("*.lotFrame", recursive=True, objectsOnly=True, long=True)
+    if every:
+        for shape in cmds.ls(every, dag=True, type="mayaUsdProxyShape", long=True):
             from mayaUsd import ufe  # here, as only a stage shape means its plug-in is loaded
 
             for layer in ufe.getStage(shape).GetLayerStack():

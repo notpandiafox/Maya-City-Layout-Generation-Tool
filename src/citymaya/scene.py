@@ -255,6 +255,7 @@ def redraw(city):
     Raises CityError on bad input, leaving the last good city as it is: everything is read and
     checked before anything is written.
     """
+    placed.lock_stages()
     map_values = _map_values(city)
     layout = _layout(city, map_values)
     stands = placed.read(city)
@@ -268,7 +269,6 @@ def redraw(city):
         )
     moves = placed.frame_moves(stands, layout)
     drawing = draw.ready(city, layout)
-    placed.lock_stages(stands + copies)
     # From here on it only writes.
     _store_map(city, map_values)
     if moves or copies:
