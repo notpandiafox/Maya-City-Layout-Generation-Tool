@@ -39,19 +39,14 @@ def _records(city):
 
 
 def check(city):
-    """Reads the assets' files again, refusing one the city can't use, and refuses while an unlocked
-    placement's lots are gone: the city is stopped on a lost lot."""
+    """Brings the city up to date, refusing with its warning while it's stopped (spec req 22), so
+    each asset is written where it is about to stand; a lost lot is one such refusal. Then reads
+    the assets' files again, refusing one the city can't use."""
     cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
+    scene.redraw(city)
     broken = placements.refresh(city)
     if broken:
         raise CityError("; ".join(broken))
-    from cityusd import LostLot
-    from cityusd.lost import check_lots
-
-    try:
-        check_lots(scene.layout(city), _records(city))
-    except LostLot as error:
-        raise CityError(str(error)) from None
 
 
 def export(city, folder):

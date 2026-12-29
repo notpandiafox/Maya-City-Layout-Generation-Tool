@@ -199,3 +199,28 @@ def test_a_default_folder_that_cant_be_made_opens_the_dialog_at_the_scene(
     monkeypatch.setattr(cmds, "fileDialog2", lambda **options: asked.append(options))
     dict(ui.BUTTONS)["Export USD"]()  # no raised error
     assert [options["startingDirectory"] for options in asked] == [str(tmp_path)]
+
+
+def _turn_grid(city, degrees=7.0):
+    cmds.setAttr(f"{city}.grid_angle", cmds.getAttr(f"{city}.grid_angle") + degrees)
+
+
+def test_the_export_is_refused_naming_a_box_the_city_cant_redraw(city, tmp_path):
+    box = next(n for n in draw.boxes(city).values() if cmds.getAttr(f"{n}.visibility"))
+    cmds.setAttr(f"{box}.visibility", lock=True)
+    _turn_grid(city)
+    name = box.split("|")[-1]
+    with pytest.raises(CityError, match=f"{name}'s visibility is locked or connected: free it"):
+        export.export(city, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_export_brings_the_city_up_to_date_first(city, tmp_path):
+    _turn_grid(city)  # no tick: the unlocked assets haven't followed their lots yet
+    export.export(city, tmp_path / "out")
+    live.tick()
+    stage = _open(tmp_path / "out")
+    for node, prim in _placed(stage).items():
+        *moved, _ = where(node)
+        actual = UsdGeom.XformCache().GetLocalToWorldTransform(prim).ExtractTranslation()
+        assert tuple(actual) == pytest.approx(tuple(moved), abs=1e-6), node
