@@ -92,6 +92,17 @@ def _plug(city, name):
     )
 
 
+def _doubles(city, name):
+    """A double array on the city node, as a list; [] when nothing is stored. Through OpenMaya:
+    cmds.getAttr takes about 2 ms for a big city's map."""
+    plug = _plug(city, name)
+    try:
+        data = plug.asMObject()
+    except RuntimeError:  # nothing stored
+        return []
+    return list(om.MFnDoubleArrayData(data).array())
+
+
 def _paint(city):
     """Map values from the paint ground's colors, vertex by vertex; [] with no paint ground."""
     plug = _plug(city, "ground")
@@ -111,19 +122,19 @@ def _paint(city):
 
 def _map_values(city):
     """The map the paint and image give now, as map_values holds it."""
-    return combine_map(_paint(city), cmds.getAttr(f"{city}.map_image_values") or [])
+    return combine_map(_paint(city), _doubles(city, "map_image_values"))
 
 
 def _store_map(city, values):
     """Rewrites the node's map when it changed. Through OpenMaya: no undo step."""
-    if values != (cmds.getAttr(f"{city}.map_values") or []):
+    if values != _doubles(city, "map_values"):
         data = om.MFnDoubleArrayData().create(om.MDoubleArray(values))
         _plug(city, "map_values").setMObject(data)
 
 
 def painted_map(city):
     """The painted map stored on the node, or None when nothing is stored."""
-    return _map(city, cmds.getAttr(f"{city}.map_values") or [])
+    return _map(city, _doubles(city, "map_values"))
 
 
 def _map(city, values):
@@ -154,14 +165,14 @@ def _computed(city):
         return cmds.getAttr(f"{city}.{name}") or []  # an empty array reads as None
 
     angle = cmds.getAttr(f"{city}.angle")
-    corners, blocks = _pairs(get("lot_corners")), _pairs(get("blocks"))
-    lots = zip(get("lot_ids"), get("lot_influence"), strict=True)
+    corners, blocks = _pairs(_doubles(city, "lot_corners")), _pairs(_doubles(city, "blocks"))
+    lots = zip(get("lot_ids"), _doubles(city, "lot_influence"), strict=True)
     boxes = zip(
         get("box_lot_ids"),
-        _pairs(get("box_centers")),
-        get("box_widths"),
-        get("box_depths"),
-        get("box_heights"),
+        _pairs(_doubles(city, "box_centers")),
+        _doubles(city, "box_widths"),
+        _doubles(city, "box_depths"),
+        _doubles(city, "box_heights"),
         strict=True,
     )
     return Layout(
@@ -176,7 +187,7 @@ def _layout(city, map_values):
     """The layout for this map at the city's stored grid angle: the C++ node's outputs, or
     generate(). The stored map stays as it was: only redraw changes it, after its checks."""
     if _cpp(city):
-        stored = cmds.getAttr(f"{city}.map_values") or []
+        stored = _doubles(city, "map_values")
         _store_map(city, map_values)  # the C++ node reads the map from itself
         try:
             return _computed(city)
