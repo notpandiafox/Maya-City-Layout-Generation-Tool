@@ -8,7 +8,7 @@ import pytest
 from pxr import Gf, Sdf, Usd, UsdGeom
 
 from citylayout import Params, generate
-from cityusd import Placement, write_city, write_layout
+from cityusd import Placement, read_placements, write_city, write_layout
 from cityusd.stage import ROOT
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -295,3 +295,77 @@ def test_an_asset_usd_cant_read_is_named_and_nothing_is_written(tmp_path, locked
     with pytest.raises(ValueError, match="USD can't read .*torn.usda"):
         write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(asset), locked=locked),))
     assert not (tmp_path / "usd").exists()
+
+
+# An asset whose defaultPrim is the geometry itself, not an Xform holding it (rule 9).
+CORNERS = [(x, y, z) for x in (-5, 5) for y in (0, 30) for z in (-10, 10)]  # 10 x 30 x 20 m
+FACES = [0, 1, 3, 2, 4, 6, 7, 5, 0, 4, 5, 1, 2, 3, 7, 6, 0, 2, 6, 4, 1, 5, 7, 3]
+
+
+def _mesh_asset(path, points=CORNERS, meters_per_unit=1.0, up_axis="Y"):
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageMetersPerUnit(stage, meters_per_unit)
+    UsdGeom.SetStageUpAxis(stage, up_axis)
+    mesh = UsdGeom.Mesh.Define(stage, "/Tower")
+    mesh.CreatePointsAttr(points)
+    mesh.CreateFaceVertexCountsAttr([4] * 6)
+    mesh.CreateFaceVertexIndicesAttr(FACES)
+    stage.SetDefaultPrim(mesh.GetPrim())
+    stage.Save()
+    return str(path)
+
+
+def _drawn(stage, path):
+    """Types of the geometry a renderer draws at or below path: never a prim that is an instance."""
+    prims = Usd.PrimRange(stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies())
+    return [p.GetTypeName() for p in prims if p.IsA(UsdGeom.Gprim) and not p.IsInstance()]
+
+
+@pytest.mark.parametrize(
+    ("changes", "parent"),
+    [
+        ({}, f"/City/Lots/{LOT}"),
+        ({"locked": True}, "/City/Placements"),
+        ({"lot_ids": ()}, "/City/Placements"),
+    ],
+    ids=["unlocked", "locked", "free"],
+)
+def test_an_asset_that_is_a_mesh_itself_is_drawn_and_read_back(tmp_path, changes, parent):
+    placement = _placement(asset=_mesh_asset(tmp_path / "mesh.usda"), **changes)
+    write_city(tmp_path / "usd", LAYOUT, PARAMS, (placement,))
+    stage = _open(tmp_path / "usd")
+    assert _drawn(stage, f"{parent}/tower") == ["Mesh"]
+    _assert_same(_world(stage, f"{parent}/tower"), _expected(placement))
+    (record,) = read_placements(tmp_path / "usd")
+    assert record.translate == pytest.approx(placement.translate)
+    assert record.rotate_y == pytest.approx(placement.rotate_y)
+    same = {"translate": placement.translate, "rotate_y": placement.rotate_y}
+    assert dataclasses.replace(record, **same) == placement
+
+
+def test_a_mesh_asset_in_cm_and_z_up_is_drawn_at_its_true_size_standing_up(tmp_path):
+    points = [(x * 100, -z * 100, y * 100) for x, y, z in CORNERS]
+    asset = _mesh_asset(tmp_path / "mesh.usda", points, 0.01, "Z")
+    placement = _placement(asset=asset, locked=True, translate=(4.0, 0.0, 6.0), rotate_y=0.0)
+    write_city(tmp_path / "usd", LAYOUT, PARAMS, (placement,))
+    stage = _open(tmp_path / "usd")
+    assert _drawn(stage, "/City/Placements/tower") == ["Mesh"]
+    bound = _bound(stage, "/City/Placements/tower")
+    assert tuple(bound.GetSize()) == pytest.approx((10, 30, 20))
+    assert tuple(bound.GetMin()) == pytest.approx((-1, 0, -4))
+
+
+@pytest.mark.parametrize(
+    ("prim", "drawn"),
+    [
+        ('def Cube "Tower" (instanceable = true)', "Cube"),
+        ('def "Tower" (payload = @./mesh.usda@)', "Mesh"),  # its type is known only once loaded
+    ],
+    ids=["cube", "payload"],
+)
+def test_other_assets_that_are_geometry_themselves_are_drawn(tmp_path, prim, drawn):
+    _mesh_asset(tmp_path / "mesh.usda")
+    asset = tmp_path / "asset.usda"
+    asset.write_text(f'#usda 1.0\n(defaultPrim = "Tower")\n{prim}\n{{\n}}\n', encoding="utf-8")
+    write_city(tmp_path / "usd", LAYOUT, PARAMS, (_placement(asset=str(asset), locked=True),))
+    assert _drawn(_open(tmp_path / "usd"), "/City/Placements/tower") == [drawn]

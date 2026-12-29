@@ -53,7 +53,8 @@ def placements_layer(placements, layout, folder, meters_per_unit=1.0):
     for path, placement in references:
         spec = layer.GetPrimAtPath(path)
         spec.referenceList.Prepend(Sdf.Reference(_asset_path(placement.asset, folder)))
-        spec.instanceable = True
+        # Geometry that is itself an instance isn't drawn. Said outright: the asset may say True.
+        spec.instanceable = spec.typeName == "Xform"
     # Frames only add to what layout.usda defines (rule 8): defining them here would draw a
     # placement whose frame is gone at its offset, as if that were a world position.
     lots = layer.GetPrimAtPath("/City/Lots")
@@ -80,6 +81,10 @@ def _author(stage, placements, layout, meters_per_unit):
         xform.AddScaleOp(DOUBLE, "units").Set(Gf.Vec3d(scale))
         if UsdGeom.GetStageUpAxis(asset) == UsdGeom.Tokens.z:
             xform.AddRotateXOp(DOUBLE, "upAxis").Set(-90.0)  # turns +Z up to +Y up
+        own = asset.GetDefaultPrim()
+        own.Load(Usd.LoadWithoutDescendants)  # its type may come from a payload
+        if own.IsA(UsdGeom.Gprim):  # as an Xform it would draw nothing (rule 9)
+            prim.SetTypeName(own.GetTypeName())
         prim.CreateAttribute("city:lotIds", Sdf.ValueTypeNames.StringArray).Set(
             Vt.StringArray(list(placement.lot_ids))
         )
