@@ -277,3 +277,14 @@ def test_one_building_refuses_a_lot_whose_box_is_gone(city, tower):
     with pytest.raises(CityError, match=f"no box stands on {empty} now"):
         placements.swap(city, [scene.draw.boxes(city)[empty]], tower, one_building=True)
     assert placements.find(city) == []
+
+
+def test_place_on_a_crossed_outline_is_refused_and_adds_nothing(city, tmp_path):
+    asset = usda(tmp_path / "tower.usda", TOWER)
+    (curve,) = cmds.listConnections(f"{city}.outline", destination=False)
+    cv = f"{curve}.cv[4]"
+    x, _, z = cmds.pointPosition(cv, world=True)
+    cmds.move(-2 * x, 0, -2 * z, cv, absolute=True, worldSpace=True)
+    with pytest.raises(CityError, match="crosses itself"):
+        placements.place(city, asset)
+    assert placements.find(city) == []

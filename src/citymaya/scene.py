@@ -241,12 +241,17 @@ def create_city(curve):
     return city, warnings
 
 
+def middle(city):
+    """The outline's middle (x, z), refusing an outline the generator can't use."""
+    with _refused():
+        return area_centroid(parse_outline(outline(city)))
+
+
 def add_center(city):
     """A new center at the outline's middle, connected to the city, as one undo step."""
-    with _refused():
-        middle = area_centroid(parse_outline(outline(city)))
+    at = middle(city)
     with undo.one_step("Add center"):
-        return _connect_center(city, middle)
+        return _connect_center(city, at)
 
 
 def redraw(city):

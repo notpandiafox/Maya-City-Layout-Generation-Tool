@@ -17,7 +17,6 @@ from pathlib import Path
 
 from maya import cmds
 
-from citylayout.geometry import area_centroid, parse_outline
 from citymaya import draw, placed, scene, undo
 from citymaya.rules import (
     CityError,
@@ -192,7 +191,7 @@ def place(city, asset):
     """A free placement of `asset` at the outline's middle, locked, for the artist to move, as
     one undo step. Returns it, selected."""
     size = placed.read_size(asset)
-    middle = area_centroid(parse_outline(scene.outline(city)))
+    middle = scene.middle(city)
     with undo.one_step("Place"):
         placement = _new(city, asset, size, (*middle, 0.0), [])
         cmds.select(placement)
