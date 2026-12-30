@@ -316,12 +316,14 @@ def refit_grid(city):
     return redraw(city)  # moves unlocked placements too, or stops on a lost lot
 
 
-def _grid(city):
-    """The map grid: the stored one while a paint ground or an image uses it, so the two line up
-    vertex for vertex; otherwise a new one over the outline. Refuses bad settings."""
+def _grid(city, image_keeps=True):
+    """The map grid: the stored one while a paint ground or (if `image_keeps`) an image uses it,
+    so the two line up vertex for vertex; otherwise a new one over the outline. Refuses bad
+    settings."""
     with _refused():
         check_params(params(city))
-    if draw.plug(city, "ground").isDestination or cmds.getAttr(f"{city}.map_image_values"):
+    image = image_keeps and cmds.getAttr(f"{city}.map_image_values")
+    if draw.plug(city, "ground").isDestination or image:
         origin = (cmds.getAttr(f"{city}.map_origin_x"), cmds.getAttr(f"{city}.map_origin_z"))
         cell = cmds.getAttr(f"{city}.map_cell")
         return origin, cell, cmds.getAttr(f"{city}.map_columns"), cmds.getAttr(f"{city}.map_rows")
@@ -354,7 +356,7 @@ def paint_ground(city):
 def load_map_image(city, path):
     """Lays an image over the map grid, top toward -Z, as one undo step. Its values are kept on
     the city, so the scene doesn't need the file again."""
-    grid = _grid(city)
+    grid = _grid(city, image_keeps=False)  # a new image fits the outline as it is now (spec req 7)
     image = om.MImage()
     try:
         image.readFromFile(path)  # any format Maya reads, as 8-bit RGBA, bottom row first

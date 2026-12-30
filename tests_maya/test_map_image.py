@@ -104,3 +104,13 @@ def test_the_image_stays_in_the_scene_without_its_file(city, tmp_path):
     live.tick()
     assert scene.painted_map(city) == painted
     assert_drawn(city, layout(city))
+
+
+def test_an_image_loaded_again_covers_the_outline_as_it_is_now(city, tmp_path):
+    image = png(tmp_path / "white.png", [[WHITE]])
+    _load(city, image)
+    cmds.scale(3, 3, 3, cmds.listConnections(f"{city}.outline")[0])
+    _load(city, image)
+    painted = scene.painted_map(city)
+    assert painted.origin == pytest.approx((-450.0, -450.0))
+    assert_drawn(city, layout(city))
