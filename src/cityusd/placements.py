@@ -73,23 +73,26 @@ def placements_layer(placements, layout, folder, meters_per_unit=1.0, swaps=None
 
 
 def _fit(xform, asset, meters_per_unit):
-    """Adds the ops that bring the asset to the city's units and up axis. Returns its stage."""
+    """Adds the ops that bring the asset to the city's units and up axis, and gives the prim the
+    asset's own type when that is geometry."""
     stage = open_asset(asset, Usd.Stage.LoadNone)  # only its settings are read
     scale = UsdGeom.GetStageMetersPerUnit(stage) / meters_per_unit
     xform.AddScaleOp(DOUBLE, "units").Set(Gf.Vec3d(scale))
     if UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z:
         xform.AddRotateXOp(DOUBLE, "upAxis").Set(-90.0)  # turns +Z up to +Y up
-    return stage
+    own = stage.GetDefaultPrim()
+    own.Load(Usd.LoadWithoutDescendants)  # its type may come from a payload
+    if own.IsA(UsdGeom.Gprim):  # as an Xform it would draw nothing (USD spec rule 9)
+        xform.GetPrim().SetTypeName(own.GetTypeName())
 
 
 def road_asset(stage, path, asset, meters_per_unit):
     """The prim that shows an asset in place of a road shape, but for its reference. The Maya tool
     draws swaps with it too."""
     xform = UsdGeom.Xform.Define(stage, path)
-    source = _fit(xform, asset, meters_per_unit)
-    own = source.GetDefaultPrim()
-    if own.IsA(UsdGeom.Gprim):  # the asset is one mesh: as an Xform it would draw nothing
-        xform.GetPrim().SetTypeName(own.GetTypeName())
+    _fit(xform, asset, meters_per_unit)
+    if xform.GetPrim().GetTypeName() != "Xform":
+        xform.GetPrim().SetInstanceable(False)  # as in placements_layer
 
 
 def _author_swaps(stage, swaps, meters_per_unit):
@@ -117,11 +120,7 @@ def _author(stage, placements, layout, meters_per_unit):
         references.append((prim.GetPath(), placement))
         xform.AddTranslateOp(DOUBLE).Set(Gf.Vec3d(*local))
         xform.AddRotateYOp(DOUBLE).Set(turn)
-        source = _fit(xform, placement.asset, meters_per_unit)
-        own = source.GetDefaultPrim()
-        own.Load(Usd.LoadWithoutDescendants)  # its type may come from a payload
-        if own.IsA(UsdGeom.Gprim):  # as an Xform it would draw nothing (rule 9)
-            prim.SetTypeName(own.GetTypeName())
+        _fit(xform, placement.asset, meters_per_unit)
         prim.CreateAttribute("city:lotIds", Sdf.ValueTypeNames.StringArray).Set(
             Vt.StringArray(list(placement.lot_ids))
         )

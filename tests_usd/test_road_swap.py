@@ -23,7 +23,7 @@ def _drawn(stage):
     found = {}
     streets = stage.GetPrimAtPath("/City/Streets")
     for prim in Usd.PrimRange(streets, Usd.TraverseInstanceProxies()):
-        if prim.IsA(UsdGeom.Gprim):
+        if prim.IsA(UsdGeom.Gprim) and not prim.IsInstance():  # USD draws no such geometry
             piece, inside = str(prim.GetPath()).split("/")[:5], str(prim.GetPath()).split("/")[5:]
             found.setdefault("/".join(piece), []).append("/".join(inside))
     return found
@@ -104,6 +104,26 @@ def test_an_asset_shows_at_true_size_whatever_its_default_prim_is(tmp_path, root
         assert drawn[path] == [inside]
         to_world = xforms.GetLocalToWorldTransform(stage.GetPrimAtPath(f"{path}/{inside}"))
         assert to_world.TransformDir(Gf.Vec3d(1, 0, 0)).GetLength() == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    "road",
+    [
+        'def Cube "Road" (instanceable = true)',
+        'def "Road" (payload = @./box.usda@)',  # its type is known only once loaded
+        'def "Road" (instanceable = true payload = @./box.usda@)',
+    ],
+    ids=["instanceable", "payload", "both"],
+)
+def test_an_asset_that_is_one_mesh_is_drawn_however_it_says_so(tmp_path, road):
+    _asset(tmp_path / "box.usda", "Cube")
+    road = road.replace(" payload", "\n payload")
+    asset = tmp_path / "road.usda"
+    asset.write_text(f'#usda 1.0\n(defaultPrim = "Road"\nmetersPerUnit = 1)\n{road}\n{{\n}}\n')
+    write_city(tmp_path / "usd", LAYOUT, PARAMS, swaps={"block": str(asset)})
+    drawn = _drawn(_open(tmp_path / "usd"))
+    blocks = [path for path, piece in _paths(LAYOUT).items() if piece.shape == "block"]
+    assert {path: drawn.get(path) for path in blocks} == {path: ["Asset"] for path in blocks}
 
 
 def test_a_swap_changes_only_placements_usda(tmp_path):

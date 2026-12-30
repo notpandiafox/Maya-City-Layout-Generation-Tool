@@ -46,10 +46,14 @@ def _swap(city, shape, asset):
     live.tick()
 
 
+def _is_drawn(prim):
+    return prim.IsA(UsdGeom.Cube) and not prim.IsInstance()  # USD draws no geometry that is one
+
+
 def _size(turned):
     """The size (x, height, z) in scene units of the one box under a quarter turn, from its corners,
     and checks that it stands on y = 0."""
-    (box,) = (prim for prim in Usd.PrimRange(turned) if prim.IsA(UsdGeom.Cube))
+    (box,) = (prim for prim in Usd.PrimRange(turned) if _is_drawn(prim))
     to_piece, _ = UsdGeom.XformCache().ComputeRelativeTransform(box, turned)
     half = UsdGeom.Cube(box).GetSizeAttr().Get() / 2
     corners = [to_piece.Transform(Gf.Vec3d(*corner)) for corner in product((-half, half), repeat=3)]
@@ -122,12 +126,23 @@ def test_every_shape_can_be_swapped(city, slab):
     assert roads.swaps(city) == {shape: slab for shape in KIT_SHAPES}
 
 
-def test_an_asset_that_is_one_mesh_shows(city, tmp_path):
+@pytest.mark.parametrize("how", ["plain", "instanceable", "payload"])
+def test_an_asset_that_is_one_mesh_shows(city, tmp_path, how):
     path = str(tmp_path / "mesh.usda")
     stage = Usd.Stage.CreateNew(path)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
-    stage.SetDefaultPrim(stage.DefinePrim("/Road", "Cube"))
+    cube = stage.DefinePrim("/Road", "Cube")
+    cube.SetInstanceable(how == "instanceable")
+    stage.SetDefaultPrim(cube)
     stage.Save()
+    if how == "payload":
+        path = str(tmp_path / "road.usda")
+        stage = Usd.Stage.CreateNew(path)
+        UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+        road = stage.DefinePrim("/Road")
+        road.GetPayloads().AddPayload("./mesh.usda")
+        stage.SetDefaultPrim(road)
+        stage.Save()
     _swap(city, "cross", path)
     assert _shown(city)["cross"] == (2, 2, 2)
 
