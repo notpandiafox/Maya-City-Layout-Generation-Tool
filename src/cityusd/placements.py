@@ -57,7 +57,8 @@ def placements_layer(placements, layout, folder, meters_per_unit=1.0, swaps=None
     for path, placement in references:
         spec = layer.GetPrimAtPath(path)
         spec.referenceList.Prepend(Sdf.Reference(_asset_path(placement.asset, folder)))
-        spec.instanceable = True
+        # Geometry that is itself an instance isn't drawn. Said outright: the asset may say True.
+        spec.instanceable = spec.typeName == "Xform"
     for path, asset in swapped:
         reference = Sdf.Reference(_asset_path(asset, folder))
         layer.GetPrimAtPath(path).referenceList.Prepend(reference)
@@ -116,7 +117,11 @@ def _author(stage, placements, layout, meters_per_unit):
         references.append((prim.GetPath(), placement))
         xform.AddTranslateOp(DOUBLE).Set(Gf.Vec3d(*local))
         xform.AddRotateYOp(DOUBLE).Set(turn)
-        _fit(xform, placement.asset, meters_per_unit)
+        source = _fit(xform, placement.asset, meters_per_unit)
+        own = source.GetDefaultPrim()
+        own.Load(Usd.LoadWithoutDescendants)  # its type may come from a payload
+        if own.IsA(UsdGeom.Gprim):  # as an Xform it would draw nothing (rule 9)
+            prim.SetTypeName(own.GetTypeName())
         prim.CreateAttribute("city:lotIds", Sdf.ValueTypeNames.StringArray).Set(
             Vt.StringArray(list(placement.lot_ids))
         )

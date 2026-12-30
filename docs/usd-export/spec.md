@@ -66,7 +66,9 @@ city.usda          root: sublayers the three below, strongest first
    (`over "City" { over "Lots" { over "lot_…" { def Xform "<name>" … } } }`), with its offset
    from that frame. A locked or free placement is a prim under `/City/Placements` with its world
    transform.
-9. Each placement prim references its asset file's default prim, and is `instanceable`.
+9. Each placement prim references its asset file's default prim, and is an `instanceable` Xform.
+   If that default prim is itself geometry (a `Gprim`, such as a Mesh), the placement prim takes
+   its type and isn't `instanceable`: as an Xform, or as an instance, it would draw nothing.
 10. Transform ops: translate, rotateY, then the asset's unit and up-axis conversion as separate
     ops. Never a scale chosen by the artist or the box (Maya spec req 13).
 11. Custom attributes: `string[] city:lotIds` (empty for free), `bool city:locked`,
@@ -117,7 +119,7 @@ city.usda          root: sublayers the three below, strongest first
 |---|---|
 | File format | `.usda` (text): readable, diffs cleanly |
 | Reference or payload | Reference, as the intent says. Payloads later, for big cities |
-| Placement prims instanceable | Yes: one copy of each asset in memory however often it's used |
+| Placement prims instanceable | Yes: one copy of each asset in memory however often it's used. Not for an asset that is a single geometry prim (rule 9) |
 | Export folder | `usd/<scene name>/` next to the scene |
 
 ### Out of scope
