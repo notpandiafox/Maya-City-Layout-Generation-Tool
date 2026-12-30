@@ -220,7 +220,7 @@ The Maya tests run on both nodes.
 | A drag that adds a row | 81 ms | 78 ms | 100 ms |
 | Growing in Maya's window, generated roads | not timed | 39 ms | 100 ms |
 | The same with every shape swapped | not timed | 40 ms | 100 ms |
-| USD export, every shape swapped | 0.61 s, no node involved | | | 2 s |
+| USD export, every shape swapped (no node involved) | 0.61 s | | 2 s |
 
 The first version of the "adds a row" check slid the city 30 rows in one drag and missed the limit,
 at 106 and 100 ms. Boxes a drag leaves behind stay in the scene, hidden, so that city held about four
