@@ -7,6 +7,7 @@ import pytest
 from drawn import assert_drawn, layout, road_stage, roads_shown, usda
 from maya import cmds
 from pxr import Gf, Sdf, Usd, UsdGeom
+from test_regenerate import regenerate
 
 from citylayout.road_kit import kit
 from citylayout.roads import KIT_SHAPES
@@ -462,3 +463,22 @@ def test_export_refuses_a_broken_swapped_file_before_asking_for_a_folder(
     assert len(asked) == 1
     live.tick()
     assert _shown(city)["street"] == (11.4, 0.5, 6.0)
+
+
+def test_a_regenerate_from_the_saved_scene_keeps_the_swaps(city, slab, tmp_path):
+    _swap(city, "street", slab)
+    _save(tmp_path)
+    export.export(city, tmp_path / "out")
+    chosen = (tmp_path / "out" / "placements.usda").read_bytes()
+    cmds.setAttr(f"{city}.curb_height", 0.4)
+    cmds.setAttr(f"{city}.block_size", 26.0)
+    live.tick()
+    _save(tmp_path)
+    maya = _in_maya(city)
+    assert regenerate.main([str(tmp_path / "town.ma"), str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "placements.usda").read_bytes() == chosen
+    usd = _in_usd(tmp_path / "out")
+    assert {name for name, _ in usd} == {"Mesh", "Body"}
+    assert [name for name, _ in usd] == [name for name, _ in maya]
+    for (_, there), (_, here) in zip(usd, maya, strict=True):
+        assert there == pytest.approx(here, abs=1e-3)

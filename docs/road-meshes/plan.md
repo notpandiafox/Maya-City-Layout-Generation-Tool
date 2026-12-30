@@ -184,12 +184,55 @@ export is under 2 s, and every acceptance criterion in the spec has a named test
 ### 5. What can run side by side
 R9 needs only R6, so it can run beside R7 and R8, in its own worktree. Everything else goes in order.
 
-### 6. Done when
+### 6. Where each criterion is checked
+The Maya tests run on both nodes.
+
+| Acceptance criterion | Checked by |
+|---|---|
+| Every block has four streets and four intersections, no piece twice | `test_every_block_is_ringed_and_no_piece_appears_twice` |
+| Pieces meet with no gap or overlap | `test_a_whole_city_joins_with_no_gap_or_overlap` |
+| Nothing above y = 0, crown highest, gutters lowest | `test_no_point_is_above_the_sidewalk`, `test_the_street_is_crowned_between_flat_gutters` |
+| Faces point up, curbs face the road | `test_faces_have_area_and_face_up_or_toward_the_road` |
+| No box over a road or gutter | `test_no_box_stands_past_the_curb` |
+| One crosswalk and one stop line per street, on the arriving side | `test_each_street_has_one_crosswalk_and_one_stop_line`, `test_the_lines_by_hand` |
+| Turning the grid turns the pieces | `test_turning_the_grid_turns_the_pieces` |
+| Tiny settings give a whole city, a negative one is refused by name | `test_a_whole_city_joins_with_no_gap_or_overlap` (tiny grid), `test_a_bad_setting_is_refused_by_name` |
+| A road setting changes nothing else | `test_a_road_setting_changes_no_lot_box_or_placement`, `test_a_road_setting_changes_only_streets_usda` |
+| Maya updates by itself and keeps the roads on reopen | `test_the_roads_follow_the_curve_and_the_settings`, `test_opening_a_scene_draws_its_roads` |
+| Clicks and selection boxes pick no road | `test_the_roads_cant_be_picked`, and by hand in Maya's window (R8, R12) |
+| A save asks nothing and holds no roads, even when it fails | `test_a_save_leaves_the_roads_in_place_and_out_of_the_file`, `test_a_save_that_stops_midway_leaves_the_roads_in_place`, and by hand for the dialog (R8) |
+| `city.usda` opens cleanly and matches Maya | `test_the_export_matches_maya_swaps_included` |
+| Both speed targets, and with every shape swapped | `bench_maya.py`, `bench_usd.py` |
+| Growing the outline in Maya's window | `bench_window.py` |
+| A swap changes its shape only; reset and one undo | `test_every_piece_of_a_swapped_shape_shows_the_asset_and_no_other_does`, `test_reset_and_undo_bring_the_generated_shape_back` |
+| A swapped asset's place, turn and true size | `test_the_asset_stands_where_each_piece_does_at_its_true_size`, `test_a_swapped_shape_shows_the_asset_at_true_size_where_its_pieces_are` |
+| The size warning, just over and just under 1% | `test_a_swap_that_leaves_a_gap_or_an_overlap_warns_and_again_when_a_setting_changes` |
+| Save and reopen keeps swaps | `test_save_and_reopen_keeps_the_swaps` |
+| Swaps leave `streets.usda` alone and outlive a regenerate | `test_a_swap_changes_only_placements_usda`, `test_a_regenerate_keeps_the_swap_through_a_layout_without_its_shape`, `test_a_regenerate_from_the_saved_scene_keeps_the_swaps` |
+
+**Speeds measured in R12**, medians on this PC, Python node and C++ node:
+
+| Update | Python node | C++ node | Limit |
+|---|---|---|---|
+| A center moved or a stroke painted | 46 ms | 38 ms | 100 ms |
+| A road setting | 86 ms | 80 ms | 100 ms |
+| Every road shape swapped | 51 ms | 43 ms | 100 ms |
+| A drag that adds a row | 81 ms | 78 ms | 100 ms |
+| Growing in Maya's window, generated roads | not timed | 39 ms | 100 ms |
+| The same with every shape swapped | not timed | 40 ms | 100 ms |
+| USD export, every shape swapped | 0.61 s, no node involved | | | 2 s |
+
+The first version of the "adds a row" check slid the city 30 rows in one drag and missed the limit,
+at 106 and 100 ms. Boxes a drag leaves behind stay in the scene, hidden, so that city held about four
+times its usual boxes. The check now times drags of 10 rows, since growing the outline by half adds
+about 8. A scene where the outline has moved very far still gets slower.
+
+### 7. Done when
 All of R12 holds, the four feedback-loop commands, the USD, C++ and `mayapy` tests pass, CI is
 green, and a real drag has been seen updating the roads. Then `road-meshes` is merged as `CLAUDE.md`
 describes.
 
-### 7. Risks
+### 8. Risks
 - **The in-memory stage isn't saved with the scene.** It's rebuilt from the city's attributes when
   the scene opens. R8 tests that.
 - **Autosave and Export All** may take another path than Save. R8 checks both for the dialog.

@@ -3,7 +3,8 @@
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_usd.py
 
 Writes all four layers (write_city) of bench_generate's city, with 15 unlocked placements on lots
-and 5 locked ones, all of a cm, Z-up asset. Runs on Maya's own pxr without starting Maya, like
+and 5 locked ones, all of a cm, Z-up asset, with its roads, and every road shape swapped for that
+asset. Runs on Maya's own pxr without starting Maya, like
 tools/usd_tests.py. Exits with 1 if the median of 10 exports is 2 s or more.
 """
 
@@ -23,6 +24,7 @@ maya_usd.use()
 from bench_generate import CENTERS, MAP, OUTLINE  # noqa: E402
 
 from citylayout import Params, generate  # noqa: E402
+from citylayout.roads import KIT_SHAPES, pieces  # noqa: E402
 from cityusd import Placement, write_city  # noqa: E402
 from cityusd.layout import lot_center  # noqa: E402
 
@@ -43,15 +45,16 @@ def placements(layout):
 def main():
     params = Params()
     layout = generate(OUTLINE, CENTERS, params, MAP)
-    placed = placements(layout)
+    placed, swaps = placements(layout), dict.fromkeys(KIT_SHAPES, ASSET)
     times = []
     with tempfile.TemporaryDirectory() as folder:
         for _ in range(RUNS):
             start = time.perf_counter()
-            write_city(folder, layout, params, placed)
+            write_city(folder, layout, params, placed, swaps=swaps)
             times.append(time.perf_counter() - start)
     median = statistics.median(times)
     print(f"{len(layout.lots)} lots, {len(layout.boxes)} boxes, {len(placed)} placements")
+    print(f"{len(pieces(layout, params))} road pieces, {len(swaps)} road shapes swapped")
     print(f"median {median:.3f} s, fastest {min(times):.3f} s, slowest {max(times):.3f} s")
     if len(layout.lots) < 500 or len(placed) < 20:
         print("FAIL: the check needs at least 500 lots and 20 placements")

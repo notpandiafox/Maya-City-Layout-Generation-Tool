@@ -73,8 +73,10 @@ python -m venv .venv
 
 # speed: a 500-lot city under 50 ms, in Maya's Python (by hand; GitHub has no Maya)
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_generate.py
-# and one live update of it in Maya (generate plus redraw) under 100 ms
+# and one live update of it in Maya (generate plus redraw) under 100 ms, for each kind of change
 "C:/Program Files/Autodesk/Maya2027/bin/mayapy.exe" bench/bench_maya.py
+# and in Maya's own window while the outline grows by half over 5 s (starts and quits Maya)
+.venv/Scripts/python bench/bench_window.py
 
 # speed: the C++ core lays out that city (500 lots) under 2 ms and a 5,000-lot one under 20 ms,
 # timed inside the Release-built citylayout_cli (by hand)

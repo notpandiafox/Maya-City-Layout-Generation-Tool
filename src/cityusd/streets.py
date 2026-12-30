@@ -12,37 +12,45 @@ KIT = "/City/Streets/Kit"
 _GROUPS = {"block": "Blocks", "street": "Roads"}  # every other shape is an intersection
 
 
-def _normals(mesh, points):
+def _normals(mesh):
     """A normal per face corner, smooth over the road and around the curb, sharp between the curb
-    and the rest. Without them, Maya shades every edge as if it were round."""
+    and the rest. Without them, Maya shades every edge as if it were round. In plain floats: a drag
+    of a road setting runs this on every update, and Gf's vectors take twice as long."""
     corners, start, sums = [], 0, {}
     for part, count in zip(mesh.parts, mesh.counts, strict=True):
         keys = [(k, part == "curb") for k in mesh.connects[start : start + count]]
         start += count
-        face = [points[k] for k, _ in keys]
-        normal = Gf.Vec3f(0)
-        for a, b in zip(face[1:], face[2:], strict=False):
-            normal += Gf.Cross(a - face[0], b - face[0])
+        (x0, y0, z0), *others = [mesh.points[k] for k, _ in keys]
+        edges = [(x - x0, y - y0, z - z0) for x, y, z in others]
+        nx = ny = nz = 0.0
+        for (ax, ay, az), (bx, by, bz) in zip(edges, edges[1:], strict=False):
+            nx += ay * bz - az * by
+            ny += az * bx - ax * bz
+            nz += ax * by - ay * bx
         for key in keys:
-            sums[key] = sums.get(key, Gf.Vec3f(0)) + normal
+            total = sums.setdefault(key, [0.0, 0.0, 0.0])
+            total[0] += nx
+            total[1] += ny
+            total[2] += nz
         corners += keys
-    return Vt.Vec3fArray([sums[key].GetNormalized() for key in corners])
+    unit = {key: Gf.Vec3f(Gf.Vec3d(*total).GetNormalized()) for key, total in sums.items()}
+    return Vt.Vec3fArray([unit[key] for key in corners])
 
 
 def write_mesh(stage, path, mesh):
     """A KitMesh as a USD Mesh: a color per face, and a subset per part to bind materials to."""
     prim = UsdGeom.Mesh.Define(stage, path)
-    points = Vt.Vec3fArray([Gf.Vec3f(*point) for point in mesh.points])
+    points = Vt.Vec3fArray(mesh.points)
     prim.CreatePointsAttr(points)
     prim.CreateFaceVertexCountsAttr(Vt.IntArray(mesh.counts))
     prim.CreateFaceVertexIndicesAttr(Vt.IntArray(mesh.connects))
     prim.CreateOrientationAttr(UsdGeom.Tokens.rightHanded)
     prim.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)  # curbs keep their edges
     prim.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
-    prim.CreateNormalsAttr(_normals(mesh, points))
+    prim.CreateNormalsAttr(_normals(mesh))
     prim.SetNormalsInterpolation(UsdGeom.Tokens.faceVarying)
     prim.CreateDisplayColorPrimvar(UsdGeom.Tokens.uniform).Set(
-        Vt.Vec3fArray([Gf.Vec3f(*COLORS[part]) for part in mesh.parts])
+        Vt.Vec3fArray([COLORS[part] for part in mesh.parts])
     )
     for name in COLORS:
         faces = [k for k, part in enumerate(mesh.parts) if part == name]

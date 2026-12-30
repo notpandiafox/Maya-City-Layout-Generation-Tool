@@ -3,14 +3,14 @@
 import re
 
 import pytest
-from drawn import assert_drawn, layout, road_stage, roads_shown
+from drawn import assert_drawn, layout, road_stage, roads_shown, usda
 from maya import cmds
 from maya.api import OpenMaya as om
 from pxr import UsdGeom
 
 from citylayout.road_kit import kit
 from citylayout.roads import RoadParams
-from citymaya import live, scene
+from citymaya import draw, live, placements, scene
 from citymaya.rules import CityError
 
 ROADS = "|cityStreets|cityRoads"
@@ -243,3 +243,33 @@ def test_an_update_leaves_no_node_or_kept_stage_behind(city):
     assert cmds.ls(type="mayaUsdProxyShape", long=True) == [ROADS]
     stages = UsdUtils.StageCache.Get().GetAllStages()
     assert road_stage(city) not in stages  # it would stay in memory after the scene closes
+
+
+def test_a_road_setting_changes_no_lot_box_or_placement(city, tmp_path):
+    tower = usda(tmp_path / "tower.usda", (4.0, 3.0, 9.0))
+    first, *_ = layout(city).boxes
+    placements.swap(city, [draw.boxes(city)[first.lot_id]], tower)
+    placements.place(city, tower)
+    live.tick()
+
+    def standing():
+        nodes = [*draw.boxes(city).values(), *placements.find(city)]
+        return layout(city), {
+            node: (cmds.getAttr(f"{node}.worldMatrix[0]"), cmds.getAttr(f"{node}.visibility"))
+            for node in nodes
+        }
+
+    before = standing()
+    assert len(placements.find(city)) == 2
+    for name, value in (
+        ("sidewalk_width", 3.0),
+        ("curb_height", 0.6),
+        ("corner_radius", 4.0),
+        ("gutter_width", 0.8),
+        ("crown_height", 0.0),
+    ):
+        shown = _meshes(city)
+        cmds.setAttr(f"{city}.{name}", value)
+        live.tick()
+        assert _meshes(city) != shown  # the setting did change the roads
+        assert standing() == before
