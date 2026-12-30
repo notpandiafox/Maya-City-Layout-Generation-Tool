@@ -10,7 +10,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom
 
 from citylayout.road_kit import kit
 from citylayout.roads import KIT_SHAPES
-from citymaya import live, roads, scene
+from citymaya import export, live, roads, scene, ui
 from citymaya.rules import CityError
 
 STREET = (11.4, 6.0, 0.5)  # the generated street's length and width with default settings
@@ -311,3 +311,154 @@ def test_an_update_doesnt_read_the_assets_again(city, slab, monkeypatch):
     live.tick()
     assert opened == []
     assert_drawn(city, layout(city))
+
+
+def _corners(prim, to_world):
+    """Where the corners of a mesh's or a cube's own box are in the world, in a fixed order, so a
+    turn or a flip shows."""
+    low, high = UsdGeom.Boundable(prim).ComputeExtent(Usd.TimeCode.Default()) or (None, None)
+    return [
+        value
+        for corner in product(*zip(low, high, strict=True))
+        for value in to_world.Transform(Gf.Vec3d(*corner))
+    ]
+
+
+def _in_order(found):
+    return sorted(found, key=lambda piece: (piece[0], *(round(v, 2) for v in piece[1])))
+
+
+def _in_maya(city):
+    """[(geometry's name, its corners in meters)] of every road piece Maya shows."""
+    stage, cache, found = road_stage(city), UsdGeom.XformCache(), []
+    (shape,) = cmds.ls(cmds.listConnections(f"{city}.streets", shapes=True), long=True)
+    to_meters = Gf.Matrix4d(*cmds.getAttr(f"{shape}.worldMatrix[0]")) * Gf.Matrix4d().SetScale(0.01)
+    now = Usd.TimeCode.Default()
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdGeom.PointInstancer):
+            continue
+        instancer = UsdGeom.PointInstancer(prim)
+        turns = [stage.GetPrimAtPath(p) for p in instancer.GetPrototypesRel().GetTargets()]
+        placed = instancer.ComputeInstanceTransformsAtTime(now, now)
+        for index, one in zip(instancer.GetProtoIndicesAttr().Get(), placed, strict=True):
+            (shown,) = (p for p in Usd.PrimRange(turns[index]) if p.IsA(UsdGeom.Gprim))
+            inside, _ = cache.ComputeRelativeTransform(shown, turns[index])
+            world = inside * one * cache.GetLocalToWorldTransform(prim) * to_meters
+            found.append((shown.GetName(), _corners(shown, world)))
+    return _in_order(found)
+
+
+def _in_usd(folder):
+    """The same of every road piece the exported city draws."""
+    stage, cache, found = Usd.Stage.Open(str(folder / "city.usda")), UsdGeom.XformCache(), []
+    assert stage.GetCompositionErrors() == []
+    to_meters = Gf.Matrix4d().SetScale(UsdGeom.GetStageMetersPerUnit(stage))
+    streets = stage.GetPrimAtPath("/City/Streets")
+    for prim in Usd.PrimRange(streets, Usd.TraverseInstanceProxies()):
+        if prim.IsA(UsdGeom.Gprim) and not prim.IsInstance():
+            world = cache.GetLocalToWorldTransform(prim) * to_meters
+            found.append((prim.GetName(), _corners(prim, world)))
+    return _in_order(found)
+
+
+@pytest.mark.parametrize("unit", ["m", "cm"])
+def test_the_export_matches_maya_swaps_included(slab, tmp_path, unit):
+    cmds.currentUnit(linear=unit)
+    city = _create()
+    for shape in ("street", "cross"):
+        roads.swap(city, shape, slab)
+    roads.swap(city, "tee", usda(tmp_path / "tee.usda", (900, 700, 40), 0.01, "Z"))
+    live.tick()
+    export.export(city, tmp_path / "out")
+    maya, usd = _in_maya(city), _in_usd(tmp_path / "out")
+    assert len(maya) == len(roads_shown(city))
+    assert {name for name, _ in maya} == {"Mesh", "Body"}
+    assert [name for name, _ in usd] == [name for name, _ in maya]
+    for (_, there), (_, here) in zip(usd, maya, strict=True):
+        assert there == pytest.approx(here, abs=1e-3)
+
+
+def _press(button):
+    dict(ui.BUTTONS)[button]()
+
+
+def test_the_buttons_swap_and_reset_the_shape_picked_in_the_list(city, slab, monkeypatch, warnings):
+    asked, given = [], [None, [slab], [slab]]
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **how: asked.append(how) or given.pop(0))
+    monkeypatch.setitem(ui.options, "road_shape", "inner_corner")  # what the list sets
+    _press("Swap shape")  # cancelled
+    assert roads.swaps(city) == {}
+    _press("Swap shape")
+    monkeypatch.setitem(ui.options, "road_shape", "street")
+    _press("Swap shape")
+    assert roads.swaps(city) == {"inner_corner": slab, "street": slab}
+    assert [how["caption"] for how in asked] == [
+        "Swap the inner corner for a USD asset",
+        "Swap the inner corner for a USD asset",
+        "Swap the street for a USD asset",
+    ]
+    _press("Reset shape")
+    assert roads.swaps(city) == {"inner_corner": slab}
+    cmds.undo()
+    assert roads.swaps(city) == {"inner_corner": slab, "street": slab}
+    assert warnings == []
+
+
+def test_the_list_starts_on_a_shape():
+    assert ui.options["road_shape"] in KIT_SHAPES
+
+
+def test_swap_shape_refuses_deleted_roads_before_asking_for_a_file(city, monkeypatch, warnings):
+    asked = []
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **how: asked.append(how))
+    cmds.delete(cmds.listConnections(f"{city}.streets"))
+    _press("Swap shape")
+    assert asked == []
+    assert len(warnings) == 1
+
+
+def test_swap_shape_warns_when_the_file_cant_be_used_or_moves_itself(
+    city, tmp_path, monkeypatch, warnings
+):
+    moved = usda(tmp_path / "moved.usda", STREET, moved=(3, 0, 0))
+    monkeypatch.setitem(ui.options, "road_shape", "street")
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [str(tmp_path / "gone.usda")])
+    _press("Swap shape")
+    assert len(warnings) == 1 and "gone.usda doesn't exist" in warnings[0]
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **_: [moved])
+    _press("Swap shape")
+    assert len(warnings) == 2 and "transform of its own" in warnings[1]
+
+
+def test_export_reads_a_changed_swapped_file_again(city, tmp_path, warnings):
+    """Rule 28: the size is read again before Export USD, as a placement's is."""
+    path = tmp_path / "road.usda"
+    _swap(city, "street", usda(path, STREET))
+    held = Sdf.Layer.FindOrOpen(str(path))  # as Maya's viewport does
+    _republish(path, (20.0, 6.0, 1.0))
+    cmds.file(modified=False)
+    export.export(city, tmp_path / "out")
+    assert not cmds.file(query=True, modified=True)
+    live.tick()
+    assert len(warnings) == 1 and "road.usda is 20.00 x 6.00" in warnings[0]
+    assert _shown(city)["street"] == (20.0, 1.0, 6.0)
+    assert held
+
+
+def test_export_refuses_a_broken_swapped_file_before_asking_for_a_folder(
+    city, slab, tmp_path, monkeypatch, warnings
+):
+    asked = []
+    _swap(city, "street", slab)
+    _save(tmp_path)
+    monkeypatch.setattr(cmds, "fileDialog2", lambda **how: asked.append(how))
+    good = (tmp_path / "slab.usda").read_text()
+    os.remove(slab)
+    _press("Export USD")
+    assert asked == []
+    assert len(warnings) == 1 and "slab.usda doesn't exist" in warnings[0]
+    (tmp_path / "slab.usda").write_text(good)  # put back: the export and Maya both work again
+    _press("Export USD")
+    assert len(asked) == 1
+    live.tick()
+    assert _shown(city)["street"] == (11.4, 0.5, 6.0)

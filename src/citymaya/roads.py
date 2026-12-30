@@ -82,6 +82,17 @@ def reset(city, shape):
     cmds.setAttr(f"{city}.road_{shape}", "", type="string")
 
 
+def refresh(city):
+    """Reads every swapped shape's file again, not marking the scene as changed. Returns a warning
+    for each it can't use. The next redraw shows them as they are now."""
+    changed = cmds.file(query=True, modified=True)
+    errors = [
+        _write_swap(_stage(linked(city)), shape, asset) for shape, asset in swaps(city).items()
+    ]
+    cmds.file(modified=changed)  # writing on the stage marks it
+    return [error for error in errors if error]
+
+
 def _plug(node, attribute):
     return om.MFnDagNode(draw._path(node)).findPlug(attribute, False)
 
@@ -166,9 +177,14 @@ def _build(stage, params, roads):
         root.SetCustomDataByKey("city:kit", key)
 
 
+def _swap_key(asset):
+    return repr((asset, assets.meters_per_unit())) if asset else ""
+
+
 def _write_swap(stage, shape, asset):
     """Writes the prims that show `asset` in place of a road shape, or removes them with none.
-    Reads the asset's file, so it runs only when the swap changes."""
+    Reads the asset's file, so redraws run it only when the swap changes. Returns why the file
+    can't be used, or ""."""
     from pxr import Sdf, Usd, Vt
 
     from cityusd.placements import road_asset
@@ -197,6 +213,8 @@ def _write_swap(stage, shape, asset):
                 del layer.GetPrimAtPath(f"{ROOT}/{shape}").nameChildren[name]
     prim.SetCustomDataByKey("city:swapError", error)
     prim.SetCustomDataByKey("city:swapExtent", Vt.DoubleArray(size.extent if size else ()))
+    prim.SetCustomDataByKey("city:swap", _swap_key(asset))
+    return error
 
 
 def _update_swaps(stage, swaps):
@@ -204,10 +222,8 @@ def _update_swaps(stage, swaps):
     shown, warnings = set(), []
     for shape in KIT_SHAPES:
         prim, asset = stage.GetPrimAtPath(f"{ROOT}/{shape}"), swaps.get(shape, "")
-        key = repr((asset, assets.meters_per_unit())) if asset else ""
-        if (prim.GetCustomDataByKey("city:swap") or "") != key:
+        if (prim.GetCustomDataByKey("city:swap") or "") != _swap_key(asset):
             _write_swap(stage, shape, asset)
-            prim.SetCustomDataByKey("city:swap", key)
         if not asset:
             continue
         error = prim.GetCustomDataByKey("city:swapError")

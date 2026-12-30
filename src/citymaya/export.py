@@ -5,7 +5,7 @@ from pathlib import Path
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from citymaya import placements, scene
+from citymaya import placements, roads, scene
 from citymaya.rules import CityError
 
 
@@ -39,10 +39,11 @@ def _records(city):
 
 
 def check(city):
-    """Reads the assets' files again, refusing one the city can't use, and refuses a bad road
-    setting, or while an unlocked placement's lots are gone: the city is stopped on a lost lot."""
+    """Reads the files of the assets and the swapped road shapes again, refusing one the city can't
+    use, and refuses a bad road setting, or while an unlocked placement's lots are gone: the city is
+    stopped on a lost lot."""
     cmds.loadPlugin("mayaUsdPlugin", quiet=True)  # its pxr, which cityusd imports
-    broken = placements.refresh(city)
+    broken = placements.refresh(city) + roads.refresh(city)
     if broken:
         raise CityError("; ".join(broken))
     scene.roads(city)
@@ -70,6 +71,7 @@ def export(city, folder):
             _records(city),
             meters_per_unit,
             scene.roads(city),
+            roads.swaps(city),
         )
     except (OSError, ValueError) as error:  # an unwritable folder, an asset gone since
         raise CityError(str(error)) from None

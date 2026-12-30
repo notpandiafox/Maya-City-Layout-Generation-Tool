@@ -27,7 +27,8 @@ the paint or image changes. That lets a compute node (the C++ node spec) recompu
 ### Window
 Buttons: **Create city** (from the selected curve), **Refit grid**, **Add center**,
 **Paint ground**, **Load map image**, **Swap asset** (with a **One building** check box),
-**Place asset**, **Lock / Unlock**, **Remove asset**, **Export USD**.
+**Place asset**, **Lock / Unlock**, **Remove asset**, **Swap shape** and **Reset shape** (for the
+road shape picked in a list above them), **Export USD**.
 It only triggers actions; all state lives in the scene, so closing it changes nothing.
 
 ### Drawing and live update

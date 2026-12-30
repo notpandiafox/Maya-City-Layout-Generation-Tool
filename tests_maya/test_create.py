@@ -136,6 +136,8 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
         "Place",
         "Lock / Unlock",
         "Remove",
+        "Swap shape",
+        "Reset shape",
         "Export USD",
     ]
     actions = dict(ui.BUTTONS)
@@ -146,6 +148,8 @@ def test_the_window_buttons(meters, monkeypatch, tmp_path):
     actions["Place"]()
     actions["Lock / Unlock"]()  # nothing selected: a warning
     actions["Remove"]()
+    actions["Swap shape"]()
+    actions["Reset shape"]()
     actions["Refit grid"]()
     actions["Paint ground"]()
     cmds.select(_circle(5.0))

@@ -2,7 +2,8 @@
 
 from maya import cmds
 
-from citymaya import export, placements, scene
+from citylayout.roads import KIT_SHAPES
+from citymaya import export, placements, roads, scene
 from citymaya.rules import CityError
 
 WINDOW = "cityLayoutWindow"
@@ -84,6 +85,25 @@ def _remove():
     return []
 
 
+def _shape_label(shape):
+    return shape.replace("_", " ")
+
+
+def _swap_shape():
+    city, shape = _the_city(), options["road_shape"]
+    roads.linked(city)  # refuse before asking for a file
+    asset = _asset_file(f"Swap the {_shape_label(shape)} for a USD asset")
+    if asset:
+        roads.swap(city, shape, asset)
+        return placements.transform_warnings(asset)
+    return []
+
+
+def _reset_shape():
+    roads.reset(_the_city(), options["road_shape"])
+    return []
+
+
 def _export_usd():
     city = _the_city()
     export.check(city)  # refuse before asking for a folder
@@ -112,7 +132,8 @@ def _button(action):
     return command
 
 
-options = {"one_building": False}  # the window's check box, kept here so tests can set it
+# The window's check box and list of road shapes, kept here so tests can set them.
+options = {"one_building": False, "road_shape": KIT_SHAPES[0]}
 
 BUTTONS = [
     ("Create city", _button(lambda: scene.create_city(_selected_curve())[1])),
@@ -124,6 +145,8 @@ BUTTONS = [
     ("Place", _button(_place)),
     ("Lock / Unlock", _button(_lock)),
     ("Remove", _button(_remove)),
+    ("Swap shape", _button(_swap_shape)),
+    ("Reset shape", _button(_reset_shape)),
     ("Export USD", _button(_export_usd)),
 ]
 
@@ -135,6 +158,18 @@ def show():  # pragma: no cover  (needs Maya's GUI: checked through the Maya dri
     cmds.window(WINDOW, title="City Layout")
     cmds.columnLayout(adjustableColumn=True, rowSpacing=4)
     for label, action in BUTTONS:
+        if label == "Swap shape":
+            cmds.optionMenu(
+                "cityLayoutRoadShape",
+                label="Road shape",
+                changeCommand=lambda picked: options.update(
+                    road_shape=picked.lower().replace(" ", "_")
+                ),
+            )
+            for shape in KIT_SHAPES:
+                cmds.menuItem(label=_shape_label(shape).capitalize())
+            picked = _shape_label(options["road_shape"]).capitalize()
+            cmds.optionMenu("cityLayoutRoadShape", edit=True, value=picked)
         name = "".join(filter(str.isalnum, label.title()))
         cmds.button(f"cityLayout{name}", label=label, command=action)
         if label == "Swap":
